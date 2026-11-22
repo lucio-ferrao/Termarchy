@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -63,8 +63,8 @@ internal fun sessionsSidebarShown(): Boolean {
 /**
  * The sessions of the grid in its order, one line each with its state mark, under their spaces as headings, in the
  * look of herdr's sidebar; the one on screen is highlighted and a tap goes to another. The grid's actions are here
- * too: a long press opens a session's menu (rename, float, close) or, dragged, moves it beside another, and the last
- * line creates one. Beside the terminal in desktop mode, [SIDEBAR_WIDTH] wide; on the phone, half the screen beside it
+ * too: a long press opens a session's menu (rename, float, close) or, dragged, moves it beside another or, past the
+ * list's right edge onto the terminal, floats it; the last line creates one. Beside the terminal in desktop mode, [SIDEBAR_WIDTH] wide; on the phone, half the screen beside it
  * (see [SessionsDrawer]), its lines laid out by [verticalArrangement].
  */
 @Composable
@@ -83,12 +83,21 @@ internal fun SessionsSidebar(
     SideEffect {
         reorder.knownIds = cards.map { it.id }
         reorder.onMove = actions::onMoveTab
+        reorder.onFloat = actions::onFloatTab
     }
+    val floatColor = palette.text
     LazyColumn(
         state = listState,
         verticalArrangement = verticalArrangement,
         modifier = modifier
             .fillMaxHeight()
+            // a line dragged onto the terminal beside: a bar on the edge it goes past
+            .drawWithContent {
+                drawContent()
+                if (!reorder.floating) return@drawWithContent
+                val x = size.width - 1.dp.toPx()
+                drawLine(floatColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+            }
             .background(palette.panel)
             .topBarsPadding()
             .navigationBarsPadding()
@@ -134,7 +143,11 @@ private fun SessionRow(card: TabCard, reorder: SessionListReorder, actions: Tabs
     Box(
         modifier = Modifier
             .then(if (dragging) Modifier.zIndex(1f) else Modifier)
-            .graphicsLayer { translationY = reorder.translationOf(card.id) }
+            .graphicsLayer {
+                val moved = reorder.translationOf(card.id)
+                translationX = moved.x
+                translationY = moved.y
+            }
             .fillMaxWidth()
             // where the dragged line would land: a bar above or below this line
             .drawWithContent {
@@ -151,7 +164,7 @@ private fun SessionRow(card: TabCard, reorder: SessionListReorder, actions: Tabs
                 detectDragGesturesAfterLongPress(
                     onDragStart = { at ->
                         travelled = 0f
-                        if (card.remote) menuOpen = true else reorder.start(card.id, coords, at)
+                        if (card.remote) menuOpen = true else reorder.start(card.id, card.kind == TabKind.Terminal, coords, at)
                     },
                     onDrag = { change, amount ->
                         change.consume()
@@ -179,7 +192,7 @@ private fun SessionRow(card: TabCard, reorder: SessionListReorder, actions: Tabs
                     actions.onRenameTab(card.id)
                 })
             }
-            if (card.kind == TabKind.Terminal && !card.current) {
+            if (card.kind == TabKind.Terminal) {
                 DropdownMenuItem(text = { Text("Float") }, onClick = {
                     menuOpen = false
                     actions.onFloatTab(card.id)
@@ -198,7 +211,8 @@ private fun SessionRow(card: TabCard, reorder: SessionListReorder, actions: Tabs
 private fun NewSessionRow(addOptions: TabAddOptions, onNew: (TabType) -> Unit) {
     val palette = herdrStatusColors()
     var menuOpen by remember { mutableStateOf(false) }
-    Box {
+    // a little apart from the sessions
+    Box(modifier = Modifier.padding(top = 8.dp)) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -220,7 +234,11 @@ private fun NewSessionRow(addOptions: TabAddOptions, onNew: (TabType) -> Unit) {
     }
 }
 
-/** One line of the list: a fixed place for the mark, so the names line up whatever the state, then the text. */
+/**
+ * One line of the list: a fixed width for the mark, so the names line up whatever the state, then the text. The mark's
+ * height is its own: a mark in the text's font (the "+") then lines up with the text, which a box shorter than the
+ * line, with a larger font scale, would push down.
+ */
 @Composable
 private fun SessionLine(mark: @Composable () -> Unit, text: String, color: Color) {
     Row(
@@ -228,14 +246,15 @@ private fun SessionLine(mark: @Composable () -> Unit, text: String, color: Color
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(modifier = Modifier.size(18.dp), contentAlignment = Alignment.Center) { mark() }
+        Box(modifier = Modifier.width(18.dp), contentAlignment = Alignment.Center) { mark() }
         Text(text, color = color, fontFamily = herdrFont(), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 /**
  * Drag-to-move for the list, as [TabReorderState] is for the grid: the dragged line follows the pointer and nothing
- * else moves; it only marks the [target] it would land above or below. The model only changes on drop.
+ * else moves; it only marks the [target] it would land above or below. The model only changes on drop. A terminal's
+ * line taken past the list's right edge, onto the terminal beside it, is [floating] instead: dropped there, it floats.
  */
 private class SessionListReorder(private val listState: LazyListState) {
     /** The list's viewport. Drag positions arrive relative to the line and are converted through it. */
@@ -247,39 +266,51 @@ private class SessionListReorder(private val listState: LazyListState) {
     /** Reports a drop to the model. Refreshed on every composition. */
     var onMove: (id: String, targetId: String, after: Boolean) -> Unit = { _, _, _ -> }
 
+    /** Floats the session dropped past the right edge. Refreshed on every composition. */
+    var onFloat: (id: String) -> Unit = {}
+
     var draggingId by mutableStateOf<String?>(null)
         private set
 
     var target by mutableStateOf<DropTarget?>(null)
         private set
 
-    private var startIds: List<String> = emptyList()
-    private var pointerY by mutableStateOf(0f)
-    private var startY = 0f
+    /** The dragged line is past the list's right edge: dropped, it floats. */
+    var floating by mutableStateOf(false)
+        private set
 
-    fun start(id: String, source: LayoutCoordinates?, at: Offset) {
-        val y = toViewportY(source, at) ?: return
+    private var startIds: List<String> = emptyList()
+    private var floatable = false
+    private var pointer by mutableStateOf(Offset.Zero)
+    private var start = Offset.Zero
+
+    fun start(id: String, floatable: Boolean, source: LayoutCoordinates?, at: Offset) {
+        val position = toViewport(source, at) ?: return
         draggingId = id
         startIds = knownIds
-        startY = y
-        pointerY = y
+        this.floatable = floatable
+        start = position
+        pointer = position
         target = null
+        floating = false
     }
 
     fun move(source: LayoutCoordinates?, at: Offset) {
         val id = draggingId ?: return
-        pointerY = toViewportY(source, at) ?: return
-        target = targetUnderPointer(id)
+        pointer = toViewport(source, at) ?: return
+        floating = floatable && pointer.x > (viewport?.size?.width ?: Int.MAX_VALUE)
+        target = if (floating) null else targetUnderPointer(id)
     }
 
-    fun translationOf(id: String): Float = if (id == draggingId) pointerY - startY else 0f
+    fun translationOf(id: String): Offset = if (id == draggingId) pointer - start else Offset.Zero
 
-    /** Ends the drag. Reports the drop when there is a target and the session set is unchanged. */
+    /** Ends the drag. Floats the session past the edge, or reports the drop when there is a target and the session set is unchanged. */
     fun drop() {
         val id = draggingId ?: return
+        val float = floating
         val dropped = target?.takeIf { knownIds.toSet() == startIds.toSet() && it.id in knownIds }
         reset()
-        if (dropped != null) onMove(id, dropped.id, dropped.after)
+        if (float) onFloat(id) else if (dropped != null) onMove(id, dropped.id, dropped.after)
     }
 
     fun cancel() = reset()
@@ -296,7 +327,7 @@ private class SessionListReorder(private val listState: LazyListState) {
     private fun targetUnderPointer(id: String): DropTarget? {
         val layout = listState.layoutInfo.visibleItemsInfo
         val dragged = layout.firstOrNull { it.key == id } ?: return null
-        val middle = dragged.offset + (pointerY - startY) + dragged.size / 2f
+        val middle = dragged.offset + (pointer.y - start.y) + dragged.size / 2f
         val lines = layout.filter { it.key != id && it.key in knownIds }
         val nearest = lines.minByOrNull { abs(it.offset + it.size / 2f - middle) } ?: return null
         return DropTarget(nearest.key as String, after = middle > nearest.offset + nearest.size / 2f)
@@ -305,12 +336,13 @@ private class SessionListReorder(private val listState: LazyListState) {
     private fun reset() {
         draggingId = null
         target = null
+        floating = false
         startIds = emptyList()
     }
 
-    private fun toViewportY(source: LayoutCoordinates?, at: Offset): Float? {
+    private fun toViewport(source: LayoutCoordinates?, at: Offset): Offset? {
         val list = viewport ?: return null
         if (source == null || !source.isAttached) return null
-        return list.localPositionOf(source, at).y
+        return list.localPositionOf(source, at)
     }
 }

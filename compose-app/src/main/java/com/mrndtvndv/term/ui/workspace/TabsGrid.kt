@@ -281,7 +281,7 @@ private fun TabCardGrid(
                     onSelect = { actions.onSelectTab(tab.id) },
                     onClose = { actions.onCloseTab(tab.id) },
                     onRename = { actions.onRenameTab(tab.id) }.takeIf { tab.kind == TabKind.Terminal && !tab.remote },
-                    onFloat = { actions.onFloatTab(tab.id) }.takeIf { tab.kind == TabKind.Terminal && !tab.current },
+                    onFloat = { actions.onFloatTab(tab.id) }.takeIf { tab.kind == TabKind.Terminal },
                     preview = preview,
                 )
             }

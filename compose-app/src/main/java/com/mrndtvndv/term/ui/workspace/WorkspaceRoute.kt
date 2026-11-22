@@ -256,6 +256,8 @@ fun WorkspaceRoute(
     val typography = MaterialTheme.typography
     val shapes = MaterialTheme.shapes
     overlay.theme = { inside -> MaterialTheme(colorScheme = colorScheme, typography = typography, shapes = shapes, content = inside) }
+    // closed over the other apps, it no longer floats inside either
+    overlay.onClosed = { tabId -> if (floatedTab == tabId) floatedTab = null }
     overlay.content = { tabId ->
         // the workspace stops composing in the background: what changes is read here
         val liveTerminals by server.terminals.collectAsState()
@@ -271,9 +273,21 @@ fun WorkspaceRoute(
     DisposableEffect(lifecycleOwner, server) {
         val lifecycle = lifecycleOwner.lifecycle
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_START) overlay.tabId?.let { tabId ->
-                floatedTab = tabId
-                overlay.hide()
+            when (event) {
+                Lifecycle.Event.ON_START -> overlay.tabId?.let { tabId ->
+                    floatedTab = tabId
+                    overlay.hide()
+                }
+                // the session floated inside, even the one on screen, goes on floating over the other apps
+                Lifecycle.Event.ON_STOP -> floatedTab?.let { tabId ->
+                    val tabs = appViewModel.workspaces.value.workspaces.firstOrNull { it.id == workspaceId }?.tabs.orEmpty()
+                    val tab = tabs.firstOrNull { it.id == tabId } as? Tab.Terminal ?: return@let
+                    val session = tab.skiffSession?.let { name ->
+                        server.skiff?.state?.value?.sessions?.firstOrNull { it.name == name }
+                    }
+                    overlay.show(tabId, session?.shownName ?: tab.name ?: "terminal", session?.input == "password")
+                }
+                else -> Unit
             }
         }
         lifecycle.addObserver(observer)
@@ -344,6 +358,7 @@ fun WorkspaceRoute(
         override fun onFloatTab(id: String) {
             floatedTab = id
             gridVisible = false
+            sessions.close()
         }
     }
     val addOptions = TabAddOptions(canAddSftp = canAddSftp, canAddGit = canAddGit, sessionsOnly = server.skiff != null)

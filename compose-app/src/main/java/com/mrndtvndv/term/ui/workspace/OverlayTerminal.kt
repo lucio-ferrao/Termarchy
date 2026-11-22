@@ -39,6 +39,9 @@ class OverlayTerminal(context: Context) {
     /** Draws the tab of the given id: set by the workspace whenever it composes. */
     var content: (@Composable (tabId: String) -> Unit)? = null
 
+    /** Told the tab whose window its close button closed, also set by the workspace. */
+    var onClosed: (tabId: String) -> Unit = {}
+
     /** The app's theme around the window, also set by the workspace. */
     var theme: @Composable (@Composable () -> Unit) -> Unit = { it() }
 
@@ -84,7 +87,10 @@ class OverlayTerminal(context: Context) {
                     FloatingTerminalFrame(
                         title = title,
                         asking = asking,
-                        onClose = { hide() },
+                        onClose = {
+                            hide()
+                            onClosed(tabId)
+                        },
                         modifier = Modifier.fillMaxSize(),
                     ) { content?.invoke(tabId) }
                 }
