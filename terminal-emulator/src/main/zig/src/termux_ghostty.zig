@@ -1728,6 +1728,8 @@ const Handler = struct {
             .delete_chars => self.session.terminal.deleteChars(value),
             .erase_chars => self.session.terminal.eraseChars(value),
             .insert_lines => self.session.terminal.insertLines(value),
+            .insert_columns => self.session.terminal.insertColumns(value),
+            .delete_columns => self.session.terminal.deleteColumns(value),
             .insert_blanks => self.session.terminal.insertBlanks(value),
             .delete_lines => self.session.terminal.deleteLines(value),
             .scroll_up => try self.session.terminal.scrollUp(value),
@@ -1742,6 +1744,8 @@ const Handler = struct {
                 self.session.terminal.carriageReturn();
             },
             .reverse_index => self.session.terminal.reverseIndex(),
+            .back_index => self.session.terminal.backIndex(),
+            .forward_index => self.session.terminal.forwardIndex(),
             .full_reset => {
                 self.session.terminal.fullReset();
                 self.session.clearProgramRecords(null);
@@ -1801,10 +1805,7 @@ const Handler = struct {
             .mouse_shape => self.session.terminal.mouse_shape = value,
             .mouse_shape_reset => self.session.terminal.mouse_shape = .text,
             .configure_charset => self.session.terminal.configureCharset(value.slot, value.charset),
-            .set_attribute => switch (value) {
-                .unknown => {},
-                else => try self.session.terminal.setAttribute(value),
-            },
+            .set_attributes => try self.session.terminal.setAttributes(value.parser()),
             .kitty_color_report, .kitty_clipboard, .kitty_dnd => {},
             .color_operation => try self.colorOperation(value.op, &value.requests, value.terminator),
             .semantic_prompt => {
@@ -3239,7 +3240,7 @@ fn argbToRgb(argb: u32) ghostty.color.RGB {
 }
 
 fn encodeTermuxColor(color: ghostty.Style.Color, default_index: u32) u32 {
-    return switch (color) {
+    return switch (color.value()) {
         .none => default_index,
         .palette => |index| index,
         .rgb => |rgb| rgbToArgb(rgb),
