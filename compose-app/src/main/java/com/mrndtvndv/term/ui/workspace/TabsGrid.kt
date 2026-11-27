@@ -170,6 +170,9 @@ interface TabsGridActions {
 
     /** A group's heading was tapped: fold it, or open it. */
     fun onToggleGroup(group: String) {}
+
+    /** A group's heading was dragged among the others, leaving the groups in [order]. */
+    fun onArrangeGroups(order: List<String>) {}
 }
 
 @Composable

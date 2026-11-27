@@ -79,6 +79,9 @@ class SkiffClient(private val session: SshSession) {
     /** Folds [space], hiding its sessions, or opens it; `skiff ui` follows. */
     suspend fun setCollapsed(space: String, collapsed: Boolean) = run(if (collapsed) "collapse" else "expand", space)
 
+    /** Puts the spaces in [order]; `skiff ui` follows. */
+    suspend fun arrangeSpaces(order: List<String>) = run("arrange", *order.toTypedArray())
+
     /** Names the session, and the Claude conversation in it; [title] null goes back to its zmx name. */
     suspend fun rename(name: String, title: String?) = run("rename", name, title ?: "-")
 

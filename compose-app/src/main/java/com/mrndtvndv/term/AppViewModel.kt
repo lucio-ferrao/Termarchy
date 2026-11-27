@@ -669,6 +669,12 @@ class AppViewModel(
         viewModelScope.launch { skiff.setCollapsed(space, collapsed) }
     }
 
+    /** Puts the skiff spaces in [order]. */
+    fun arrangeSkiffSpaces(serverId: String, order: List<String>) {
+        val skiff = getServer(serverId)?.skiff ?: return
+        viewModelScope.launch { skiff.arrangeSpaces(order) }
+    }
+
     /** Ends the session on the server; its tab goes with it when the list no longer has it. */
     fun endSkiffSession(serverId: String, name: String) {
         val skiff = getServer(serverId)?.skiff ?: return

@@ -158,11 +158,23 @@ fun WorkspaceRoute(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val singleServer = LocalSingleRemoteServer.current
-    // a skiff server's sessions come grouped by space, those without one first, each group in tab order
+    // a skiff server's sessions come grouped by space, those without one first, the spaces in skiff's order (that
+    // of its list) and each one in tab order
+    val spaceOrder = skiffState.sessions.mapNotNull { it.space }.distinct()
     val cards = workspace.tabs.map { tab ->
         tabCard(tab, terminals, tab.id == workspace.activeTabId, singleServer, skiffSessions)
     }.let { cards ->
-        if (server.skiff == null) cards else cards.sortedWith(compareBy({ it.group != null }, { it.group }))
+        if (server.skiff == null) {
+            cards
+        } else {
+            cards.sortedWith(
+                compareBy(
+                    { it.group != null },
+                    { spaceOrder.indexOf(it.group).let { at -> if (at < 0) Int.MAX_VALUE else at } },
+                    { it.group },
+                ),
+            )
+        }
     }
     // the sessions of a folded space are left out, but for the one on screen
     val shownCards = cards.filter { it.group !in skiffState.collapsed || it.current }
@@ -353,6 +365,10 @@ fun WorkspaceRoute(
         override fun onToggleGroup(group: String) {
             appViewModel.setSkiffSpaceCollapsed(serverId, group, group !in skiffState.collapsed)
         }
+
+        override fun onArrangeGroups(order: List<String>) {
+            appViewModel.arrangeSkiffSpaces(serverId, order)
+        }
     }
     val cardActions = object : TabsGridActions by groupedActions {
         override fun onFloatTab(id: String) {
@@ -365,7 +381,8 @@ fun WorkspaceRoute(
     Row(modifier = Modifier.fillMaxSize()) {
         if (sidebarShown) {
             SessionsSidebar(
-                cards = shownCards,
+                cards = cards,
+                collapsedGroups = skiffState.collapsed,
                 actions = cardActions,
                 addOptions = addOptions,
                 onSelect = cardActions::onSelectTab,
@@ -386,7 +403,8 @@ fun WorkspaceRoute(
                 enabled = !sidebarShown,
                 list = {
                     SessionsSidebar(
-                        cards = shownCards,
+                        cards = cards,
+                        collapsedGroups = skiffState.collapsed,
                         actions = cardActions,
                         addOptions = addOptions,
                         onSelect = { id ->
