@@ -190,6 +190,8 @@ class ServerFactory(
             val sessionIo = TerminalSessionIOBridge(channel = channel)
             val built = TerminalSession(2000, sessionClient, sessionIo)
             built.setSshShellHandle((channel as NativeSshShellChannel).handle)
+            // a read-only screen's sessions are shown, never typed in
+            if (tab.skiffSession != null && server.config.skiffReaderTiles > 0) built.setReadOnly(true)
             val wrappedClient = wrapSessionClient(sessionClient) { onFinished(built) }
             built.updateTerminalSessionClient(wrappedClient)
             onServiceBind(built, server.config.id)

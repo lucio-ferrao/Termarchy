@@ -43,6 +43,7 @@ fun AddServerScreen(
     var herdrEnabled by remember(initialConfig) { mutableStateOf(initialConfig?.herdrEnabled ?: false) }
     var herdrSocketPath by remember(initialConfig) { mutableStateOf(initialConfig?.herdrSocketPath.orEmpty()) }
     var skiffEnabled by remember(initialConfig) { mutableStateOf(initialConfig?.skiffEnabled ?: false) }
+    var skiffReaderTiles by remember(initialConfig) { mutableIntStateOf(initialConfig?.skiffReaderTiles ?: 0) }
     val socketPathValid = herdrSocketPath.isBlank() || herdrSocketPath.trim().startsWith("/")
     val imagePasteState = rememberImagePasteSettingsState(initialConfig)
 
@@ -127,6 +128,7 @@ fun AddServerScreen(
                 summary = "Lists the server's skiff sessions with the state of their agents, each opening in its " +
                     "own tab. Needs skiff and its watch socket enabled there.",
             )
+            if (skiffEnabled) SkiffReaderOption(tiles = skiffReaderTiles, onChange = { skiffReaderTiles = it })
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
@@ -153,6 +155,7 @@ fun AddServerScreen(
                             // value.
                             herdrFocusBridgeEnabled = initialConfig?.herdrFocusBridgeEnabled ?: false,
                             skiffEnabled = skiffEnabled,
+                            skiffReaderTiles = if (skiffEnabled) skiffReaderTiles else 0,
                             imagePasteEnabled = imagePasteState.isPasteActive,
                             imagePasteDirectory = imagePasteState.trimmedDirectory,
                             imagePasteAutoCleanup = imagePasteState.autoCleanup,
@@ -164,6 +167,32 @@ fun AddServerScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Save")
+            }
+        }
+    }
+}
+
+/** A skiff server's read-only screen: off, or how many sessions it shows side by side. */
+@Composable
+private fun SkiffReaderOption(tiles: Int, onChange: (Int) -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text("Read-only screen", style = MaterialTheme.typography.bodyLarge)
+        Text(
+            "Shows side by side, without a keyboard, the sessions worked in before the one in use on another " +
+                "device: a tablet beside the phone.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val choices = listOf(0 to "Off", 2 to "2 sessions", 3 to "3 sessions")
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            choices.forEachIndexed { index, (value, label) ->
+                SegmentedButton(
+                    selected = tiles == value,
+                    onClick = { onChange(value) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = choices.size),
+                ) {
+                    Text(label, maxLines = 1)
+                }
             }
         }
     }

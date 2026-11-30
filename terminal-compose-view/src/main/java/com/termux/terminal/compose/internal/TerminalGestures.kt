@@ -59,6 +59,8 @@ private class ScrollGestureState {
     var totalPanY = 0f
     var isVerticalScroll = false
     var isHorizontalSwipe = false
+    /** A horizontal drag that moves the canvas over a frame wider than itself, instead of going to a parent pager. */
+    var isHorizontalPan = false
     var isPinchZoom = false
 
     fun trackPan(event: PointerEvent, touchSlop: Float) {
@@ -238,8 +240,20 @@ private fun handleGestureEvent(
     if (scrollState.isPinchZoom) {
         return handlePinchZoom(event, scaleAccumulator, context)
     }
+    if (scrollState.isHorizontalPan) {
+        event.changes.forEach { if (it.positionChanged()) it.consume() }
+        context.controller.panHorizontally(event.calculatePan().x)
+        return scaleAccumulator
+    }
     if (scrollState.isHorizontalSwipe) return scaleAccumulator
     scrollState.trackPan(event, touchSlop)
+    if (scrollState.isHorizontalSwipe && context.controller.canPanHorizontally(scrollState.totalPanX)) {
+        // Claimed before the parent pager sees it, as a vertical scroll is; at the frame's edge it pages instead.
+        scrollState.isHorizontalPan = true
+        event.changes.forEach { if (it.positionChanged()) it.consume() }
+        context.controller.panHorizontally(scrollState.totalPanX)
+        return scaleAccumulator
+    }
     if (scrollState.isVerticalScroll && event.calculatePan().y != 0f) {
         handleScrollGesture(event, context)
     }
@@ -477,8 +491,9 @@ internal fun pointerEventAt(
 ): TerminalPointerEvent = TerminalPointerEvent(
     action = action,
     button = button,
-    xPx = x,
-    yPx = y,
+    // over a frame larger than the canvas, the cell under the finger is that far further in
+    xPx = x + metrics.panXPx,
+    yPx = y + metrics.panYPx,
     cellWidthPx = metrics.cellWidthPx,
     cellHeightPx = metrics.cellHeightPx,
     lineSpacingAndAscentPx = metrics.lineSpacingAndAscentPx,

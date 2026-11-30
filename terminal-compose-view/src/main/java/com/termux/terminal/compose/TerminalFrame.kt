@@ -152,7 +152,12 @@ data class TerminalViewport(
     val topRow: Int,
     val rows: Int,
     val columns: Int,
-    val transcriptRows: Int
+    val transcriptRows: Int,
+    /**
+     * Laid out at the size of the session on the other end, not the canvas's: the canvas shows part of it, which the
+     * user moves (a zmx session this terminal does not lead).
+     */
+    val remoteSized: Boolean = false
 )
 
 /** Cursor state for the current frame. */

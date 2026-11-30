@@ -258,7 +258,9 @@ class TerminalSessionBackend @JvmOverloads constructor(
         TerminalFrameSessionState(
             transcriptRows = activeTranscriptRows,
             cursorBlinkingEnabled = isGhosttyCursorBlinkingEnabled,
-            cursorBlinkState = ghosttyCursorBlinkState
+            cursorBlinkState = ghosttyCursorBlinkState,
+            remoteColumns = remoteColumns,
+            remoteRows = remoteRows
         )
 
     private fun reportError(code: Int, message: String) {

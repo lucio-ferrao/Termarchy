@@ -21,7 +21,10 @@ import java.nio.ByteOrder
 data class TerminalFrameSessionState(
     val transcriptRows: Int,
     val cursorBlinkingEnabled: Boolean,
-    val cursorBlinkState: Boolean
+    val cursorBlinkState: Boolean,
+    /** Size of the session on the other end while the terminal is laid out at it, else 0 (see TerminalSession). */
+    val remoteColumns: Int = 0,
+    val remoteRows: Int = 0
 )
 
 /** Applies session deltas and publishes immutable frames without a View intermediary. */
@@ -108,7 +111,10 @@ class TerminalSessionFrameAdapter {
                 topRow = snapshot.topRow,
                 rows = snapshot.rows,
                 columns = snapshot.columns,
-                transcriptRows = state.transcriptRows
+                transcriptRows = state.transcriptRows,
+                remoteSized = state.remoteColumns > 0 &&
+                    snapshot.columns == state.remoteColumns &&
+                    snapshot.rows == state.remoteRows
             ),
             cursor = TerminalCursor(
                 column = snapshot.cursorCol,

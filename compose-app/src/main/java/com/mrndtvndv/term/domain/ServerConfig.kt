@@ -30,6 +30,11 @@ data class ServerConfig(
     val herdrFocusBridgeEnabled: Boolean = false,
     /** Lists the server's skiff sessions with their agents' state, and opens each in its own tab. */
     val skiffEnabled: Boolean = false,
+    /**
+     * With skiff, a read-only screen in place of the workspace: this many sessions side by side, those worked in
+     * before the one in use on another device, without a keyboard. 0 is the normal workspace.
+     */
+    val skiffReaderTiles: Int = 0,
 ) {
     companion object {
         const val DEFAULT_IMAGE_PASTE_MAX_FILES = 20

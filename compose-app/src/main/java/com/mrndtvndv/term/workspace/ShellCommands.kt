@@ -25,8 +25,11 @@ fun herdrAttachCommand(terminalId: String, controlSocketPath: String): String = 
         "exec herdr terminal attach ${shellQuote(terminalId)}",
 )
 
-/** Attaches to the skiff session [name] on the server, creating it if needed. Closing the tab only detaches. */
-fun skiffOpenCommand(name: String): String = loginScript("exec skiff open ${shellQuote(name)}")
+/**
+ * Attaches to the skiff session [name] on the server, creating it if needed. Closing the tab only detaches. The zmx
+ * client reports the session's size, so that the terminal lays the session out at it while another client leads it.
+ */
+fun skiffOpenCommand(name: String): String = loginScript("exec env ZMX_REPORT_SIZE=1 skiff open ${shellQuote(name)}")
 
 /** A skiff command, for its exit status and output. */
 fun skiffCommand(vararg args: String): String =

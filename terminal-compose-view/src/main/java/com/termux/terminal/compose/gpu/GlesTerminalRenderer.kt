@@ -70,6 +70,8 @@ internal class GlesTerminalRenderer(
     private var lastAnimationTime = Float.NaN
     private var viewportWidth = 1
     private var viewportHeight = 1
+    /** The viewport and scissor are moved for the content (moveContent) and must be put back. */
+    private var contentMoved = false
     private var maxTextureSize = 0
     private var generation = 0L
     private var drawCount = 0L
@@ -138,6 +140,25 @@ internal class GlesTerminalRenderer(
         requestRender()
     }
 
+    /**
+     * Draws what follows moved left and up by the snapshot's pan, over a frame larger than the surface: the whole
+     * frame is drawn and the surface shows the part it is over. The rows stay below the top inset.
+     */
+    private fun moveContent(snapshot: GlesTerminalSnapshot) {
+        if (snapshot.panXPx == 0 && snapshot.panYPx == 0) return
+        GLES30.glViewport(-snapshot.panXPx, snapshot.panYPx, viewportWidth, viewportHeight)
+        val contentHeight = (viewportHeight - snapshot.contentOffsetYPx.toInt()).coerceAtLeast(0)
+        GLES30.glScissor(0, 0, viewportWidth, contentHeight)
+        contentMoved = true
+    }
+
+    private fun restoreContent() {
+        if (!contentMoved) return
+        GLES30.glViewport(0, 0, viewportWidth, viewportHeight)
+        GLES30.glScissor(0, 0, viewportWidth, viewportHeight)
+        contentMoved = false
+    }
+
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         if (surface.isReleased()) return
         viewportWidth = width.coerceAtLeast(1)
@@ -163,6 +184,8 @@ internal class GlesTerminalRenderer(
             releaseOnGlThread()
             return
         }
+        // A frame that failed halfway may have left the content moved.
+        restoreContent()
         GLES30.glEnable(GLES30.GL_SCISSOR_TEST)
         GLES30.glScissor(0, 0, viewportWidth, viewportHeight)
         val nextSnapshot = surface.acquireSnapshot()
@@ -230,6 +253,7 @@ internal class GlesTerminalRenderer(
                 imageTextureCache.update(snapshot.frame.imagePlacements)
             }
             currentResources.palette.bind(snapshot.frame.palette)
+            moveContent(snapshot)
             traceSection("EctoGles.backgrounds") {
                 drawStyledRows(
                     resources = currentResources,
@@ -309,6 +333,7 @@ internal class GlesTerminalRenderer(
                     reverseVideo = snapshot.frame.reverseVideo
                 )
             }
+            restoreContent()
             traceSection("EctoGles.backdrop-blur") {
                 currentResources.backdropBlur.draw(
                     regions = snapshot.visual.blurRegions,

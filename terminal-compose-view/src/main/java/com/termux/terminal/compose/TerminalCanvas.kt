@@ -151,7 +151,9 @@ fun TerminalCanvas(
         activeImeController.updateVisibility(imeVisible)
         currentOnImeVisibilityChanged(imeVisible)
     }
+    // over a frame larger than the canvas, hit testing follows where the canvas is over it
     val metrics = rememberCanvasMetrics(fontSizeState, config, viewportSizePx)
+        .withPan(controller.panXPx, controller.panYPx)
     val imeRequest = activeImeController.pendingRequest
     LaunchedEffect(requestFocus, requestFocusKey) {
         if (requestFocus || requestFocusKey != 0L) focusRequester.requestFocus()

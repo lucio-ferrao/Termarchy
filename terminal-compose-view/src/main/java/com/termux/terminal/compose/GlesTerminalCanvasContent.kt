@@ -40,6 +40,7 @@ internal fun glesTerminalCanvasContent(
         if (metrics.viewportWidthPx > 0 && metrics.viewportHeightPx > 0) {
             controller.resizeIfNeeded(metrics.viewportWidthPx, metrics.viewportHeightPx)
             controller.currentFrameForMetrics(metrics)?.let { completeFrame ->
+                controller.placeOver(completeFrame)
                 val timeSeconds = System.nanoTime() / 1_000_000_000f
                 surface.publish(
                     frame = completeFrame,
@@ -47,6 +48,8 @@ internal fun glesTerminalCanvasContent(
                     selection = selection,
                     visualOffsetPx = controller.visualScrollOffsetPx,
                     contentOffsetYPx = config.contentTopInsetPx.toFloat(),
+                    panXPx = controller.panXPx.toInt(),
+                    panYPx = controller.panYPx.toInt(),
                     cursorEffect = controller.captureCursorEffectSnapshot(
                         frame = completeFrame,
                         timeSeconds = timeSeconds

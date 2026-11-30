@@ -14,6 +14,9 @@ import com.termux.terminal.compose.TerminalMetrics
 import com.termux.terminal.compose.TerminalPointerGeometry
 import com.termux.terminal.compose.TerminalSelection
 import com.termux.terminal.compose.TerminalSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -106,6 +109,20 @@ internal class TerminalController(
 
     private val isScrollActive: Boolean
         get() = isDragging || flingJob != null
+
+    /**
+     * Where the canvas is over a frame larger than itself (laid out at the size of a session on the other end), in
+     * pixels from the frame's left and top edges; 0 over a frame of the canvas's own size. Compose state, so that hit
+     * testing follows it (TerminalMetrics.withPan).
+     */
+    internal var panXPx by mutableFloatStateOf(0f)
+        private set
+    internal var panYPx by mutableFloatStateOf(0f)
+        private set
+
+    /** Columns and rows of the larger frame the canvas was placed over, so that a new one starts at its bottom left. */
+    private var pannedFrameSize: Pair<Int, Int>? = null
+    private var lastFollowedCursor: Pair<Int, Int>? = null
 
     private val cursorEffectState = CursorEffectState()
     private var cursorFramePending = false
@@ -275,6 +292,7 @@ internal class TerminalController(
         if (!cellHeightPx.isFinite() || cellHeightPx <= 0f) return 0
         lastKnownCellHeightPx = cellHeightPx
         val frame = backend.currentFrame() ?: return 0
+        if (panVertically(frame, deltaPx)) return 0
         synchronizeFractionalScrollMode(frame)
         if (!canUseFractionalScroll(frame)) {
             updateVisualScrollOffset(0f, notify = false)
@@ -297,6 +315,96 @@ internal class TerminalController(
         val nextOffset = ((frame.topRow.toDouble() - desiredTopRowF) * cellHeightPx).toFloat()
         updateVisualScrollOffset(nextOffset, notify = true)
         return deltaRows
+    }
+
+    private fun maxPanXPx(frame: TerminalFrame): Float =
+        if (!frame.viewport.remoteSized || lastResizeColumns <= 0) {
+            0f
+        } else {
+            ((frame.columns - lastResizeColumns).coerceAtLeast(0) * lastResizeCellWidth).toFloat()
+        }
+
+    private fun maxPanYPx(frame: TerminalFrame): Float =
+        if (!frame.viewport.remoteSized || lastResizeRows <= 0) {
+            0f
+        } else {
+            ((frame.rowsVisible - lastResizeRows).coerceAtLeast(0) * lastResizeCellHeight).toFloat()
+        }
+
+    /**
+     * Places the canvas over [frame] before it is shown. Over a frame larger than the canvas it starts at the bottom
+     * left, stays inside it, and moves just enough to show the cursor whenever the cursor moves; over any other frame
+     * it is not moved.
+     */
+    internal fun placeOver(frame: TerminalFrame) {
+        if (!frame.viewport.remoteSized) {
+            pannedFrameSize = null
+            lastFollowedCursor = null
+            if (panXPx != 0f) panXPx = 0f
+            if (panYPx != 0f) panYPx = 0f
+            return
+        }
+        val maxX = maxPanXPx(frame)
+        val maxY = maxPanYPx(frame)
+        val size = frame.columns to frame.rowsVisible
+        var x = panXPx
+        var y = panYPx
+        if (pannedFrameSize != size) {
+            pannedFrameSize = size
+            lastFollowedCursor = null
+            x = 0f
+            y = maxY
+        }
+        val cursor = frame.cursor
+        val cursorAt = cursor.column to cursor.row
+        if (cursor.visible && frame.topRow == 0 && cursorAt != lastFollowedCursor && !isScrollActive) {
+            lastFollowedCursor = cursorAt
+            val cellWidth = lastResizeCellWidth.toFloat()
+            val cellHeight = lastResizeCellHeight.toFloat()
+            val left = cursor.column * cellWidth
+            val top = cursor.row * cellHeight
+            val width = lastResizeColumns * cellWidth
+            val height = lastResizeRows * cellHeight
+            if (left < x) x = left else if (left + cellWidth > x + width) x = left + cellWidth - width
+            if (top < y) y = top else if (top + cellHeight > y + height) y = top + cellHeight - height
+        }
+        x = x.coerceIn(0f, maxX)
+        y = y.coerceIn(0f, maxY)
+        if (x != panXPx) panXPx = x
+        if (y != panYPx) panYPx = y
+    }
+
+    /** Whether a horizontal drag of [dx] pixels can move the canvas over a frame larger than itself. */
+    internal fun canPanHorizontally(dx: Float): Boolean {
+        val frame = backend.currentFrame() ?: return false
+        return if (dx < 0f) panXPx < maxPanXPx(frame) else dx > 0f && panXPx > 0f
+    }
+
+    /** Moves the canvas over a frame larger than itself with a horizontal drag of [dx] pixels. */
+    internal fun panHorizontally(dx: Float) {
+        val frame = backend.currentFrame() ?: return
+        panXPx = (panXPx - dx).coerceIn(0f, maxPanXPx(frame))
+    }
+
+    /**
+     * Moves the canvas over a frame taller than itself with a vertical drag of [deltaPx], before any scrolling: down
+     * to the frame's bottom, and back up to its top before going into the history. False when the drag is the
+     * history's to scroll.
+     */
+    private fun panVertically(frame: TerminalFrame, deltaPx: Float): Boolean {
+        val maxY = maxPanYPx(frame)
+        if (maxY <= 0f) return false
+        return when {
+            deltaPx < 0f && frame.topRow == 0 && desiredTopRowF >= 0.0 -> {
+                panYPx = (panYPx - deltaPx).coerceAtMost(maxY)
+                true
+            }
+            deltaPx > 0f && panYPx > 0f -> {
+                panYPx = (panYPx - deltaPx).coerceAtLeast(0f)
+                true
+            }
+            else -> false
+        }
     }
 
     /** Cancels any active inertial fling coroutine. */
@@ -381,8 +489,11 @@ internal class TerminalController(
             metrics.viewportWidthPx,
             metrics.measuredCellWidthPx
         )
-        val matchesMetrics = frame.columns == expectedColumns &&
-            frame.rowsVisible == terminalRowsForMetrics(metrics) &&
+        // A frame laid out at a session's size, not the canvas's, is shown in part (placeOver).
+        val matchesMetrics = (
+            frame.viewport.remoteSized ||
+                frame.columns == expectedColumns && frame.rowsVisible == terminalRowsForMetrics(metrics)
+            ) &&
             frame.rows.size == frame.rowsVisible &&
             frame.rows.all { it.columns == frame.columns }
         return frame.takeIf { matchesMetrics }

@@ -103,6 +103,24 @@ final class GhosttySessionWorker extends Thread {
     private int mCurrentCellWidthPixels;
     private int mCurrentCellHeightPixels;
     private int mCurrentTopRow;
+    /**
+     * Size of the session on the other end, when this terminal does not lead it and lays it out at that size
+     * instead of its own (zmx, {@link RemoteSizeScanner}); 0 otherwise. Written on the worker thread.
+     */
+    private volatile int mRemoteColumns;
+    private volatile int mRemoteRows;
+    private final RemoteSizeScanner mRemoteSizeScanner = new RemoteSizeScanner();
+    private final RemoteSizeScanner.Sink mRemoteSizeSink = new RemoteSizeScanner.Sink() {
+        @Override
+        public void output(byte[] data, int offset, int length) {
+            appendToNative(data, offset, length);
+        }
+
+        @Override
+        public void size(int columns, int rows) {
+            applyRemoteSize(columns, rows);
+        }
+    };
     private long mLastSnapshotTime;
     private long mPublishedFrameCount;
     private long mSnapshotBuildTotalNanos;
@@ -508,6 +526,10 @@ final class GhosttySessionWorker extends Thread {
             cellWidthPixels = mPendingCellWidthPixels;
             cellHeightPixels = mPendingCellHeightPixels;
         }
+        if (mRemoteColumns > 0) {
+            columns = mRemoteColumns;
+            rows = mRemoteRows;
+        }
 
         boolean sizeUnchanged = columns == mContent.getColumns()
             && rows == mContent.getRows()
@@ -525,6 +547,34 @@ final class GhosttySessionWorker extends Thread {
         updateCachedState();
         mFramePublicationGate.markSnapshotDirty();
         scheduleSnapshotBuild();
+    }
+
+    /**
+     * The session on the other end is now this size. Output after it is written for that size, so the terminal takes
+     * it at once, before that output; at this terminal's own size (it leads the session) it goes back to following
+     * the view.
+     */
+    private void applyRemoteSize(int columns, int rows) {
+        int viewColumns;
+        int viewRows;
+        synchronized (this) {
+            viewColumns = mPendingColumns;
+            viewRows = mPendingRows;
+        }
+        boolean own = columns == viewColumns && rows == viewRows;
+        mRemoteColumns = own ? 0 : columns;
+        mRemoteRows = own ? 0 : rows;
+        handleResize();
+    }
+
+    /** Columns of the session on the other end while the terminal is laid out at its size, else 0. */
+    int getRemoteColumns() {
+        return mRemoteColumns;
+    }
+
+    /** Rows of the session on the other end while the terminal is laid out at its size, else 0. */
+    int getRemoteRows() {
+        return mRemoteRows;
     }
 
     private void handleReset() {
@@ -628,6 +678,7 @@ final class GhosttySessionWorker extends Thread {
     }
 
     private void handleMouseEvent(GhosttyMouseEvent event) {
+        if (mSession.isReadOnly()) return;
         boolean appendedOutput = appendQueuedOutputBeforeInput();
         queueMouseEvent(event);
         publishPredrainedOutput(appendedOutput);
@@ -678,6 +729,7 @@ final class GhosttySessionWorker extends Thread {
     }
 
     private void handleFocusEvent(boolean focused) {
+        if (mSession.isReadOnly()) return;
         boolean appendedOutput = appendQueuedOutputBeforeInput();
         int result = mContent.setFocus(focused);
         if (result < 0) {
@@ -881,7 +933,7 @@ final class GhosttySessionWorker extends Thread {
         while (true) {
             int written = mContent.drainPendingOutput(mDrainBuffer, 0, mDrainBuffer.length);
             if (written <= 0) break;
-            mSession.write(mDrainBuffer, 0, written);
+            mSession.writeReply(mDrainBuffer, 0, written);
         }
     }
 
@@ -1196,7 +1248,7 @@ final class GhosttySessionWorker extends Thread {
                     break;
                 case MSG_APPEND_DIRECT:
                     byte[] data = (byte[]) msg.obj;
-                    appendToNative(data, 0, data.length);
+                    mRemoteSizeScanner.feed(data, 0, data.length, mRemoteSizeSink);
                     addPendingFrameReason(FrameDelta.REASON_APPEND_DIRECT);
                     mFramePublicationGate.markSnapshotDirty();
                     scheduleSnapshotBuild();

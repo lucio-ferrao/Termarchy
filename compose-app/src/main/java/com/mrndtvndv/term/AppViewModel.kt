@@ -669,6 +669,18 @@ class AppViewModel(
         viewModelScope.launch { skiff.setCollapsed(space, collapsed) }
     }
 
+    /** The session worked in here (`skiff focus`): read-only screens leave it for the others. */
+    fun focusSkiffSession(serverId: String, name: String) {
+        val skiff = getServer(serverId)?.skiff ?: return
+        viewModelScope.launch { skiff.focus(name) }
+    }
+
+    /** This device's terminal of the session takes its size (`skiff lead`). */
+    fun leadSkiffSession(serverId: String, name: String) {
+        val skiff = getServer(serverId)?.skiff ?: return
+        viewModelScope.launch { skiff.lead(name) }
+    }
+
     /** Puts the skiff spaces in [order]. */
     fun arrangeSkiffSpaces(serverId: String, order: List<String>) {
         val skiff = getServer(serverId)?.skiff ?: return

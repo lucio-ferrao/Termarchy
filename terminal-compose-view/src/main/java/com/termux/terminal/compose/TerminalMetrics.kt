@@ -24,34 +24,51 @@ class TerminalMetrics private constructor(
     val fontAscentPx: Float,
     val lineSpacingAndAscentPx: Float,
     val viewportWidthPx: Int,
-    val viewportHeightPx: Int
+    val viewportHeightPx: Int,
+    /**
+     * How far the canvas is moved over a frame larger than itself (laid out at the size of a session on the other
+     * end): the frame pixel shown at the canvas's left and top edges. 0 for a frame of the canvas's own size.
+     */
+    val panXPx: Float = 0f,
+    val panYPx: Float = 0f
 ) {
 
+    /** The same geometry moved over a larger frame by [x] and [y]. */
+    fun withPan(x: Float, y: Float): TerminalMetrics =
+        if (x == panXPx && y == panYPx) {
+            this
+        } else {
+            TerminalMetrics(
+                fontSizePx, measuredCellWidthPx, cellWidthPx, textScaleX, cellHeightPx, fontAscentPx,
+                lineSpacingAndAscentPx, viewportWidthPx, viewportHeightPx, x, y
+            )
+        }
+
     fun xToColumn(x: Float): Int =
-        (x / cellWidthPx).toInt().coerceAtLeast(0)
+        ((x + panXPx) / cellWidthPx).toInt().coerceAtLeast(0)
 
     /** Row in viewport coordinates (0-based) for a y pixel position. */
     fun yToViewportRow(y: Float): Int =
-        ((y - lineSpacingAndAscentPx) / cellHeightPx).toInt()
+        ((y + panYPx - lineSpacingAndAscentPx) / cellHeightPx).toInt()
 
     /** Absolute row for a y pixel position and the current viewport top. */
     fun yToRow(y: Float, topRow: Int): Int = yToViewportRow(y) + topRow
 
-    fun columnToX(column: Int): Float = column * cellWidthPx
+    fun columnToX(column: Int): Float = column * cellWidthPx - panXPx
 
     fun viewportRowToY(row: Int): Float =
-        row * cellHeightPx + lineSpacingAndAscentPx
+        row * cellHeightPx + lineSpacingAndAscentPx - panYPx
 
     fun rowToY(row: Int, topRow: Int): Float =
-        (row - topRow) * cellHeightPx + lineSpacingAndAscentPx
+        (row - topRow) * cellHeightPx + lineSpacingAndAscentPx - panYPx
 
     /**
      * Cursor rectangle for a cell, in viewport pixel coordinates. The shape
      * follows [TerminalCursor.style] the same way the renderer draws it.
      */
     fun cursorRect(cursor: TerminalCursor, topRow: Int): Rect {
-        val left = cursor.column * cellWidthPx
-        val top = (cursor.row - topRow) * cellHeightPx
+        val left = cursor.column * cellWidthPx - panXPx
+        val top = (cursor.row - topRow) * cellHeightPx - panYPx
         val right = left + cellWidthPx
         val bottom = top + cellHeightPx
         return when (cursor.style) {

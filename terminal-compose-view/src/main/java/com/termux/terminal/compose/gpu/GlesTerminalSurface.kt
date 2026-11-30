@@ -60,6 +60,12 @@ data class GlesTerminalSnapshot(
     val visualOffsetPx: Float = 0f,
     /** Pixels from the top of the surface to the first row. Clear and wallpaper are never shifted. */
     val contentOffsetYPx: Float = 0f,
+    /**
+     * Where the surface is over a frame larger than itself (TerminalMetrics.panXPx/panYPx): the content is drawn
+     * moved left and up by these pixels. Clear and wallpaper are never moved.
+     */
+    val panXPx: Int = 0,
+    val panYPx: Int = 0,
     val cursorEffect: CursorEffectSnapshot? = null,
     val viewportWidthPx: Int = metrics.viewportWidthPx,
     val viewportHeightPx: Int = metrics.viewportHeightPx,
@@ -303,6 +309,8 @@ class GlesTerminalSurface(
         selection: TerminalSelection = TerminalSelection.EMPTY,
         visualOffsetPx: Float = 0f,
         contentOffsetYPx: Float = 0f,
+        panXPx: Int = 0,
+        panYPx: Int = 0,
         cursorEffect: CursorEffectSnapshot? = null,
         contentRevision: Long = frame.sequence,
         presentationRevision: Long = contentRevision,
@@ -317,6 +325,8 @@ class GlesTerminalSurface(
             selection = selection,
             visualOffsetPx = visualOffsetPx,
             contentOffsetYPx = contentOffsetYPx,
+            panXPx = panXPx,
+            panYPx = panYPx,
             contentRevision = contentRevision,
             presentationRevision = presentationRevision,
             visual = visual

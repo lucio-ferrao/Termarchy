@@ -16,6 +16,7 @@ import com.termux.terminal.compose.TerminalRow
 import com.termux.terminal.compose.TerminalSize
 import com.termux.terminal.compose.TerminalViewport
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,6 +43,75 @@ class TerminalControllerTest {
         controller.onFrameInvalidated()
 
         assertEquals(listOf("frame", "compose"), callbacks)
+    }
+
+    @Test
+    fun aFrameLaidOutAtTheSessionsSizeIsShownFromItsBottomLeft() {
+        val frame = sessionFrame()
+        val controller = controllerOver(frame)
+
+        assertEquals(frame, controller.currentFrameForMetrics(canvasMetrics))
+        assertEquals(0f, controller.panXPx, 0f)
+        assertEquals(31 * 16f, controller.panYPx, 0f)
+    }
+
+    @Test
+    fun aFrameOfAnotherSizeIsNotShown() {
+        val frame = completeFrame(columns = 95, rows = 56)
+        val controller = controllerOver(frame)
+
+        assertNull(controller.currentFrameForMetrics(canvasMetrics))
+        assertEquals(0f, controller.panXPx, 0f)
+        assertEquals(0f, controller.panYPx, 0f)
+    }
+
+    @Test
+    fun aHorizontalDragMovesOverTheFrameUpToItsEdges() {
+        val controller = controllerOver(sessionFrame())
+
+        assertFalse(controller.canPanHorizontally(10f))
+        assertTrue(controller.canPanHorizontally(-10f))
+        controller.panHorizontally(-1000f)
+        assertEquals(45 * 8f, controller.panXPx, 0f)
+        assertFalse(controller.canPanHorizontally(-10f))
+        controller.panHorizontally(100f)
+        assertEquals(45 * 8f - 100f, controller.panXPx, 0f)
+    }
+
+    @Test
+    fun aVerticalDragMovesOverTheFrameBeforeScrollingTheHistory() {
+        val controller = controllerOver(sessionFrame())
+        controller.onFrameInvalidated()
+        controller.beginScrollGesture()
+
+        assertEquals(0, controller.applyScrollDelta(deltaPx = 96f, cellHeightPx = 16f))
+        assertEquals(31 * 16f - 96f, controller.panYPx, 0f)
+        assertEquals(0, controller.applyScrollDelta(deltaPx = 1000f, cellHeightPx = 16f))
+        assertEquals(0f, controller.panYPx, 0f)
+        // at the frame's top the drag goes into the history
+        assertEquals(1, controller.applyScrollDelta(deltaPx = 16f, cellHeightPx = 16f))
+        assertEquals(0f, controller.panYPx, 0f)
+    }
+
+    @Test
+    fun theCanvasMovesJustEnoughToShowTheCursorWhenItMoves() {
+        val controller = controllerOver(sessionFrame(TerminalCursor(0, 55, true, TerminalCursor.STYLE_BLOCK)))
+        assertEquals(0f, controller.panXPx, 0f)
+        assertEquals(31 * 16f, controller.panYPx, 0f)
+
+        controller.placeOver(sessionFrame(TerminalCursor(80, 10, true, TerminalCursor.STYLE_BLOCK)))
+
+        assertEquals(81 * 8f - 400f, controller.panXPx, 0f)
+        assertEquals(10 * 16f, controller.panYPx, 0f)
+    }
+
+    @Test
+    fun aFrameOfTheCanvasSizeIsNotMoved() {
+        val controller = controllerOver(sessionFrame())
+        controller.placeOver(completeFrame(columns = 50, rows = 25))
+
+        assertEquals(0f, controller.panXPx, 0f)
+        assertEquals(0f, controller.panYPx, 0f)
     }
 
     @Test
@@ -328,6 +398,27 @@ private fun cursorFrame(sequence: Long, column: Int, row: Int): TerminalFrame =
         linkLayout = null
     )
 
+/** A 400 x 404 canvas of 8 x 16 cells shows 50 columns and 25 rows. */
+private val canvasMetrics = TerminalMetrics.of(
+    cellWidthPx = 8f,
+    cellHeightPx = 16f,
+    ascentPx = -12f,
+    lineSpacingAndAscentPx = 4f,
+    viewportWidthPx = 400,
+    viewportHeightPx = 404
+)
+
+/** A session of 95 x 56 laid out at its size: 45 columns and 31 rows more than the canvas shows. */
+private fun sessionFrame(
+    cursor: TerminalCursor = TerminalCursor(0, 0, false, TerminalCursor.STYLE_BLOCK)
+): TerminalFrame = completeFrame(columns = 95, rows = 56, transcriptRows = 100, remoteSized = true, cursor = cursor)
+
+private fun controllerOver(frame: TerminalFrame): TerminalController =
+    testController(RecordingBackend(frame)).also {
+        it.resizeIfNeeded(widthPx = 400, heightPx = 404)
+        it.placeOver(frame)
+    }
+
 private fun testController(backend: TerminalBackend): TerminalController =
     TerminalController(backend) { _, _, width, height ->
         TerminalMetrics.of(
@@ -345,11 +436,13 @@ private fun completeFrame(
     rows: Int,
     modes: TerminalModes = TerminalModes(false, false, false, false, false),
     transcriptRows: Int = rows,
-    topRow: Int = 0
+    topRow: Int = 0,
+    remoteSized: Boolean = false,
+    cursor: TerminalCursor = TerminalCursor(0, 0, false, TerminalCursor.STYLE_BLOCK)
 ): TerminalFrame = TerminalFrame(
     sequence = 1L,
-    viewport = TerminalViewport(topRow, rows, columns, transcriptRows),
-    cursor = TerminalCursor(0, 0, false, TerminalCursor.STYLE_BLOCK),
+    viewport = TerminalViewport(topRow, rows, columns, transcriptRows, remoteSized),
+    cursor = cursor,
     modes = modes,
     palette = TerminalPalette.of(IntArray(259)),
     rows = List(rows) {
