@@ -44,8 +44,16 @@ import androidx.compose.ui.text.input.SetSelectionCommand
  */
 @Suppress("TooManyFunctions") // one transition handler per IME command and cursor invariant
 internal class ImeEditCommandProcessor(
-    private val terminal: TerminalInput
+    backend: TerminalInput
 ) {
+    /** What the keyboard typed in the current line, which the keyboard reads back (see [TypedLine]). */
+    private val line = TypedLine()
+
+    // Every operation on the terminal goes through the mirror of the line.
+    private val terminal: TerminalInput = MirroredInput(backend, line)
+
+    // While the keyboard's commands are sent: input the terminal gets then is the keyboard's own.
+    private var sending = false
 
     /** Semantic operations the IME needs from a terminal backend. */
     interface TerminalInput {
@@ -107,9 +115,34 @@ internal class ImeEditCommandProcessor(
         clearLastInsertion()
         pendingRegion = null
         imeCursorPosition = 0
+        line.newLine()
+    }
+
+    /** Up to [length] UTF-16 units the keyboard typed before its cursor in the current line (see [TypedLine]). */
+    fun textBeforeCursor(length: Int): String = line.before(length)
+
+    fun textAfterCursor(length: Int): String = line.after(length)
+
+    /**
+     * Input the terminal got: unless it is the keyboard's own, an Enter ([enter]) starts a new line, and anything else
+     * may have changed the line, which is then unknown.
+     */
+    fun onTerminalInput(enter: Boolean) {
+        if (sending) return
+        if (enter) line.newLine() else line.forget()
     }
 
     fun process(commands: List<EditCommand>) {
+        sending = true
+        try {
+            processCommands(commands)
+        } finally {
+            sending = false
+        }
+        line.sync(imeCursorPosition)
+    }
+
+    private fun processCommands(commands: List<EditCommand>) {
         for (cmd in commands) {
             if (cmd !is SetComposingRegionCommand && cmd !is SetComposingTextCommand && cmd !is CommitTextCommand) {
                 pendingRegion = null
@@ -378,10 +411,22 @@ internal class ImeEditCommandProcessor(
     }
 
     private fun handleSetComposingRegion(start: Int, end: Int) {
-        pendingRegion = TextRange(
+        val region = TextRange(
             start = minOf(start, end).coerceAtLeast(0),
             end = maxOf(start, end).coerceAtLeast(0)
         )
+        // A word of the line the keyboard backspaced into, to correct it: its text is known from the line, so it becomes
+        // the composition, which the next composing text or commit replaces.
+        val known = if (region.end > region.start && composingText.isEmpty() && !region.coversTrackedWord())
+            line.between(region.start, region.end) else null
+        if (known != null) {
+            pendingRegion = null
+            clearTrackedCommit()
+            composingText = known
+            composingStartPosition = region.start
+        } else {
+            pendingRegion = region
+        }
     }
 
     private fun handleSetComposingText(current: String, newCursorPosition: Int) {
@@ -640,6 +685,42 @@ internal class ImeEditCommandProcessor(
     }
 
     private data class TextRange(val start: Int, val end: Int)
+
+    /** The terminal, with every operation also applied to the mirror of the line. */
+    private class MirroredInput(
+        private val backend: TerminalInput,
+        private val line: TypedLine
+    ) : TerminalInput {
+        override fun inputCodePoint(codePoint: Int) {
+            line.insert(codePoint)
+            backend.inputCodePoint(codePoint)
+        }
+
+        override fun inputText(text: String) {
+            var index = 0
+            while (index < text.length) {
+                val codePoint = text.codePointAt(index)
+                line.insert(codePoint)
+                index += Character.charCount(codePoint)
+            }
+            backend.inputText(text)
+        }
+
+        override fun delete() {
+            line.deleteBefore()
+            backend.delete()
+        }
+
+        override fun deleteForward() {
+            line.deleteAfter()
+            backend.deleteForward()
+        }
+
+        override fun moveCursor(delta: Int) {
+            line.move(delta)
+            backend.moveCursor(delta)
+        }
+    }
 
     private companion object {
         const val NO_POSITION = -1

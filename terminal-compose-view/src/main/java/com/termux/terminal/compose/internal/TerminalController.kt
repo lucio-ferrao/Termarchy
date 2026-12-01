@@ -502,11 +502,15 @@ internal class TerminalController(
     /** Extracts selection text through the backend's full-content seam. */
     fun selectedText(selection: TerminalSelection): String = backend.selectedText(selection)
 
+    /** Told of every command before it reaches the backend (the keyboard's mirror of the line watches the input). */
+    internal var onSubmit: ((TerminalCommand) -> Unit)? = null
+
     /** Submits an input or navigation command to the backend. */
     fun submit(command: TerminalCommand): TerminalCommandResult {
         if (command !is TerminalCommand.Scroll) {
             settleVisualScrollOffset()
         }
+        onSubmit?.invoke(command)
         return backend.submit(command)
     }
 

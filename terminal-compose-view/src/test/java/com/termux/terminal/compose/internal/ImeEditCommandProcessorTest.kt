@@ -432,6 +432,62 @@ class ImeEditCommandProcessorTest {
         processor.process(listOf(CommitTextCommand(text, 1)))
         terminal.events.clear()
     }
+
+    @Test
+    fun theKeyboardReadsBackWhatItTypedInTheLine() {
+        processor.process(listOf(CommitTextCommand("olá mundo ", 1)))
+        processor.process(listOf(BackspaceCommand()))
+
+        assertEquals("olá mundo", processor.textBeforeCursor(64))
+        assertEquals("mundo", processor.textBeforeCursor(5))
+        assertEquals("", processor.textAfterCursor(64))
+    }
+
+    @Test
+    fun aWordBackspacedIntoIsCorrectedInTheTerminal() {
+        val buffer = TextBufferTerminal()
+        val processor = ImeEditCommandProcessor(buffer)
+        processor.process(listOf(CommitTextCommand("isto e ", 1)))
+        processor.process(listOf(BackspaceCommand()))
+        // the keyboard finds the word before its cursor and replaces it, as after a backspace into it
+        processor.process(listOf(SetComposingRegionCommand(5, 6), CommitTextCommand("é", 1)))
+
+        assertEquals("isto é", buffer.text.toString())
+        assertEquals("isto é", processor.textBeforeCursor(64))
+    }
+
+    @Test
+    fun enterStartsANewLine() {
+        processor.process(listOf(CommitTextCommand("primeira", 1)))
+        processor.process(listOf(CommitTextCommand("\n", 1)))
+        processor.process(listOf(CommitTextCommand("segunda", 1)))
+
+        assertEquals("segunda", processor.textBeforeCursor(64))
+    }
+
+    @Test
+    fun inputFromElsewhereMakesTheLineUnknownUntilEnter() {
+        processor.process(listOf(CommitTextCommand("texto", 1)))
+        processor.onTerminalInput(enter = false)
+
+        assertEquals("", processor.textBeforeCursor(64))
+        processor.process(listOf(CommitTextCommand("mais", 1)))
+        assertEquals("", processor.textBeforeCursor(64))
+
+        processor.onTerminalInput(enter = true)
+        processor.process(listOf(CommitTextCommand("nova", 1)))
+        assertEquals("nova", processor.textBeforeCursor(64))
+    }
+
+    @Test
+    fun backspacingPastWhatIsKnownMakesTheLineUnknown() {
+        processor.process(listOf(CommitTextCommand("ab", 1)))
+        processor.process(listOf(BackspaceCommand(), BackspaceCommand(), BackspaceCommand()))
+
+        assertEquals("", processor.textBeforeCursor(64))
+        processor.process(listOf(CommitTextCommand("c", 1)))
+        assertEquals("", processor.textBeforeCursor(64))
+    }
 }
 
 /** Applies terminal operations to a text buffer with a cursor, so tests can assert the final field text. */

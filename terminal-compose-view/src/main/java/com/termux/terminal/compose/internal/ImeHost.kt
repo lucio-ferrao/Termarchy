@@ -41,8 +41,12 @@ internal fun rememberImeHost(
     onEditCommands: (List<EditCommand>) -> Unit,
     onCommitContent: ((ClipData) -> Boolean)? = null,
     onSessionStarted: () -> Unit = {},
-    onSessionClosed: () -> Unit = {}
+    onSessionClosed: () -> Unit = {},
+    textBeforeCursor: (Int) -> String = { "" },
+    textAfterCursor: (Int) -> String = { "" }
 ): ImeHost {
+    val currentTextBeforeCursor = rememberUpdatedState(textBeforeCursor)
+    val currentTextAfterCursor = rememberUpdatedState(textAfterCursor)
     val currentOnEditCommands = rememberUpdatedState(onEditCommands)
     val currentOnCommitContent = rememberUpdatedState(onCommitContent)
     val currentOnSessionStarted = rememberUpdatedState(onSessionStarted)
@@ -53,7 +57,9 @@ internal fun rememberImeHost(
             onCommitContent = { currentOnCommitContent.value?.invoke(it) == true },
             acceptsCommitContent = { currentOnCommitContent.value != null },
             onSessionStarted = { currentOnSessionStarted.value() },
-            onSessionClosed = { currentOnSessionClosed.value() }
+            onSessionClosed = { currentOnSessionClosed.value() },
+            textBeforeCursor = { currentTextBeforeCursor.value(it) },
+            textAfterCursor = { currentTextAfterCursor.value(it) }
         )
     }
 }
@@ -64,7 +70,10 @@ internal class ImeHost(
     internal val onCommitContent: (ClipData) -> Boolean,
     internal val acceptsCommitContent: () -> Boolean,
     internal val onSessionStarted: () -> Unit,
-    internal val onSessionClosed: () -> Unit
+    internal val onSessionClosed: () -> Unit,
+    /** The text the keyboard typed around its cursor in the current line, for the keyboard to read it. */
+    internal val textBeforeCursor: (Int) -> String = { "" },
+    internal val textAfterCursor: (Int) -> String = { "" }
 ) {
     private var node: ImeHostNode? = null
 
@@ -177,7 +186,9 @@ internal class ImeHostNode(
                             imeHost.privateImeOptions,
                             imeHost.imeExtras,
                         )
-                        val inputConnection = TerminalInputConnection(hostView, imeHost.onEditCommands)
+                        val inputConnection = TerminalInputConnection(
+                            hostView, imeHost.onEditCommands, imeHost.textBeforeCursor, imeHost.textAfterCursor
+                        )
                         @Suppress("DEPRECATION")
                         InputConnectionCompat.createWrapper(
                             inputConnection,
@@ -218,10 +229,15 @@ internal class ImeHostNode(
     }
 }
 
-/** Input connection with the same empty, invisible buffer contract as the legacy Compose API. */
+/**
+ * Input connection with an invisible buffer: the keyboard's edits become terminal input, and reading the text around
+ * the cursor gives what the keyboard typed in the current line ([TypedLine]), or nothing.
+ */
 internal class TerminalInputConnection(
     view: View,
-    private val onEditCommands: (List<EditCommand>) -> Unit
+    private val onEditCommands: (List<EditCommand>) -> Unit,
+    private val textBeforeCursor: (Int) -> String = { "" },
+    private val textAfterCursor: (Int) -> String = { "" }
 ) : BaseInputConnection(view, true) {
     private var pendingCommands = arrayListOf<EditCommand>()
     private var dispatchCommands = arrayListOf<EditCommand>()
@@ -240,6 +256,20 @@ internal class TerminalInputConnection(
         flushCommands()
         return batchDepth > 0
     }
+
+    // The keyboard reads the text right after its own edits, inside the same batch: they are applied first, as a text
+    // field would have them already, or it reads the text from before them and edits the wrong place.
+    override fun getTextBeforeCursor(length: Int, flags: Int): CharSequence {
+        dispatchPending()
+        return textBeforeCursor(length)
+    }
+
+    override fun getTextAfterCursor(length: Int, flags: Int): CharSequence {
+        dispatchPending()
+        return textAfterCursor(length)
+    }
+
+    override fun getSelectedText(flags: Int): CharSequence? = null
 
     override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
         enqueue(CommitTextCommand(text.toString(), newCursorPosition))
@@ -287,7 +317,13 @@ internal class TerminalInputConnection(
     }
 
     private fun flushCommands() {
-        if (batchDepth > 0 || pendingCommands.isEmpty()) return
+        if (batchDepth > 0) return
+        dispatchPending()
+    }
+
+    /** Sends the commands waiting for the end of a batch, also within it. */
+    private fun dispatchPending() {
+        if (pendingCommands.isEmpty()) return
         val commands = pendingCommands
         pendingCommands = dispatchCommands
         dispatchCommands = commands

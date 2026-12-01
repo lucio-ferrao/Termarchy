@@ -484,6 +484,19 @@ private fun rememberInputPipeline(
     val imeProcessor = remember(translator) {
         ImeEditCommandProcessor(CommandTerminalInput(translator))
     }
+    // input that is not the keyboard's (key bar, paste, physical keyboard, mouse) may change the line it mirrors
+    DisposableEffect(controller, imeProcessor) {
+        controller.onSubmit = { command ->
+            when (command) {
+                is TerminalCommand.Scroll, is TerminalCommand.SetViewportTopRow, TerminalCommand.ToggleAutoScroll -> Unit
+                is TerminalCommand.Key -> if (command.down)
+                    imeProcessor.onTerminalInput(enter = command.keyCode == android.view.KeyEvent.KEYCODE_ENTER)
+                is TerminalCommand.Text -> imeProcessor.onTerminalInput(enter = command.text == "\r" || command.text == "\n")
+                else -> imeProcessor.onTerminalInput(enter = false)
+            }
+        }
+        onDispose { controller.onSubmit = null }
+    }
     val imeHost = rememberImeHost(
         onEditCommands = imeProcessor::process,
         onCommitContent = onCommitContent,
@@ -491,7 +504,9 @@ private fun rememberInputPipeline(
         onSessionClosed = {
             imeProcessor.reset()
             onImeSessionClosed()
-        }
+        },
+        textBeforeCursor = imeProcessor::textBeforeCursor,
+        textAfterCursor = imeProcessor::textAfterCursor
     )
     DisposableEffect(imeHost) {
         onDispose { imeHost.close() }
