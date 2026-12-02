@@ -431,9 +431,15 @@ val LocalInKeyboardRow = staticCompositionLocalOf { false }
 
 /**
  * The name of the tab the key bar is in, shown at its right end after the keys. A tap on it runs [onOpen], which shows
- * the list of sessions; without it the name only shows.
+ * the list of sessions; without it the name only shows. With [claudeUrl] (a skiff session with Claude in it), Claude's
+ * icon follows the name, turning while [claudeWorking], and opens the conversation in the Claude app.
  */
-data class KeyBarTitle(val title: String, val onOpen: (() -> Unit)? = null)
+data class KeyBarTitle(
+    val title: String,
+    val onOpen: (() -> Unit)? = null,
+    val claudeUrl: String? = null,
+    val claudeWorking: Boolean = false,
+)
 
 val LocalKeyBarTitle = staticCompositionLocalOf<KeyBarTitle?> { null }
 
@@ -474,7 +480,10 @@ private fun KeyboardRow(
             ) {
                 tabsButton?.invoke()
                 KeyStrip(content = keys)
-                LocalKeyBarTitle.current?.let { title -> KeyBarTitleText(title) }
+                LocalKeyBarTitle.current?.let { title ->
+                    KeyBarTitleText(title)
+                    title.claudeUrl?.let { url -> ClaudeKey(url, title.claudeWorking) }
+                }
                 hostActions()
             }
         }

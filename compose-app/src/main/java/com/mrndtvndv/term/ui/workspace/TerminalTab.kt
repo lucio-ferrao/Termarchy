@@ -35,6 +35,7 @@ import com.mrndtvndv.term.data.prefs.AppSettings
 import com.mrndtvndv.term.data.prefs.KeyBarHostAction
 import com.mrndtvndv.term.herdr.HerdrState
 import com.mrndtvndv.term.skiff.SkiffSessionState
+import com.termux.terminal.compose.session.ProgramStatusState
 import com.mrndtvndv.term.skiff.SkiffState
 import com.mrndtvndv.term.herdr.KeyboardContext
 import com.mrndtvndv.term.herdr.keyboardContextOf
@@ -146,6 +147,8 @@ fun TerminalTab(
                 keyboardContext = keyboardContext,
                 imeExtras = shellCompletions,
                 onLineSubmitted = { submittedLines++ },
+                // a skiff session has Claude's icon by its name instead (KeyBarTitle)
+                agentRecords = tab.skiffSession == null,
                 forwards = forwards,
                 onStopForward = { forward -> portForwards?.cancel(forward.direction, forward.port) },
             )
@@ -191,6 +194,7 @@ private fun TerminalSessionPane(
     keyboardContext: KeyboardContext?,
     imeExtras: Map<String, List<String>>,
     onLineSubmitted: () -> Unit,
+    agentRecords: Boolean,
     forwards: List<PortForward>,
     onStopForward: (PortForward) -> Unit,
 ) {
@@ -202,7 +206,7 @@ private fun TerminalSessionPane(
         settings = settings,
         appearance = appearance,
         isActive = isActive,
-        programStatus = programStatus,
+        programStatus = if (agentRecords) programStatus else ProgramStatusState(),
         onProgramStatusOpened = { workspaceViewModel.markProgramStatusSeen(session) },
         tabsButton = tabsButton,
         onHostAction = onHostAction,

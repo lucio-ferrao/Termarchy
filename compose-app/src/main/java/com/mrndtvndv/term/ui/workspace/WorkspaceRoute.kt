@@ -462,7 +462,13 @@ fun WorkspaceRoute(
                     when (tab) {
                         is Tab.Terminal -> CompositionLocalProvider(
                             LocalKeyBarTitle provides cards.firstOrNull { it.id == tab.id }?.let { card ->
-                                KeyBarTitle(title = card.title, onOpen = if (sidebarShown) null else sessions::open)
+                                val skiffSession = tab.skiffSession?.let(skiffSessions::get)
+                                KeyBarTitle(
+                                    title = card.title,
+                                    onOpen = if (sidebarShown) null else sessions::open,
+                                    claudeUrl = skiffSession?.claudeUrl,
+                                    claudeWorking = skiffSession?.state == SkiffSessionState.Working,
+                                )
                             },
                         ) {
                             TerminalTab(
