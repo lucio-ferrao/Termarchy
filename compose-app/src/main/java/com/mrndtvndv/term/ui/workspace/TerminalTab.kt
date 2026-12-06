@@ -97,10 +97,13 @@ fun TerminalTab(
         if (isActive && skiffReady && tab.skiffSession != null) skiff?.seen(tab.skiffSession)
     }
     // What runs in the pane, for the keyboard: its agent, else the program in its foreground (herdr reports changes).
-    val keyboardContext = if (tab.herdrTerminal == null && !fullUi) {
-        KeyboardContext.PLAIN_SHELL
-    } else {
-        herdrPane?.let { keyboardContextOf(it.agent, it.foregroundProcess, it.alternateScreen) }
+    // A skiff session only tells whether Claude runs in it (its claude.ai link).
+    val skiffClaude = tab.skiffSession != null &&
+        skiffState.sessions.any { it.name == tab.skiffSession && it.claudeUrl != null }
+    val keyboardContext = when {
+        skiffClaude -> KeyboardContext(KeyboardContext.Kind.AGENT, "claude")
+        tab.herdrTerminal == null && !fullUi -> KeyboardContext.PLAIN_SHELL
+        else -> herdrPane?.let { keyboardContextOf(it.agent, it.foregroundProcess, it.alternateScreen) }
     }
     // Lines sent from this tab, so the shell's folder is read and listed again after each command.
     var submittedLines by remember { mutableIntStateOf(0) }
