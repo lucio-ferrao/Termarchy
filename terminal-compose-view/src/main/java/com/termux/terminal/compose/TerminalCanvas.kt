@@ -3,6 +3,7 @@
 package com.termux.terminal.compose
 
 import android.content.ClipData
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -49,6 +50,7 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import com.termux.terminal.compose.gpu.GlesTerminalSurface
 import com.termux.terminal.compose.internal.CommandTerminalInput
 import com.termux.terminal.compose.internal.ImeEditCommandProcessor
+import com.termux.terminal.compose.internal.ImeEditCommandProcessor.OtherInput
 import com.termux.terminal.compose.internal.ImeHost
 import com.termux.terminal.compose.internal.TerminalController
 import com.termux.terminal.compose.internal.TerminalInputTranslator
@@ -66,6 +68,7 @@ import com.termux.terminal.compose.internal.selectionMagnifierSourceForSelection
 import com.termux.terminal.compose.internal.terminalImeHost
 import com.termux.terminal.compose.internal.terminalTaps
 import com.termux.terminal.compose.internal.updateSelectionHandle
+import com.termux.terminal.compose.internal.otherInputOfKey
 
 /**
  * How long after controller attach to issue the initial-frame settle repaint.
@@ -140,6 +143,7 @@ fun TerminalCanvas(
     }
     val (translator, imeHost) = rememberInputPipeline(
         controller = controller,
+        imeController = activeImeController,
         modifierKeys = modifierKeys,
         onCodePoint = config.onCodePoint,
         onCommitContent = config.onCommitContent,
@@ -468,6 +472,7 @@ private fun rememberTerminalController(
 @Composable
 private fun rememberInputPipeline(
     controller: TerminalController,
+    imeController: TerminalImeController,
     modifierKeys: ModifierKeyReader,
     onCodePoint: ((Int, Boolean, Boolean) -> Boolean)?,
     onCommitContent: ((ClipData) -> Boolean)?,
@@ -485,17 +490,22 @@ private fun rememberInputPipeline(
         ImeEditCommandProcessor(CommandTerminalInput(translator))
     }
     // input that is not the keyboard's (key bar, paste, physical keyboard, mouse) may change the line it mirrors
-    DisposableEffect(controller, imeProcessor) {
+    DisposableEffect(controller, imeProcessor, imeController) {
         controller.onSubmit = { command ->
-            when (command) {
-                is TerminalCommand.Scroll, is TerminalCommand.SetViewportTopRow, TerminalCommand.ToggleAutoScroll -> Unit
-                is TerminalCommand.Key -> if (command.down)
-                    imeProcessor.onTerminalInput(enter = command.keyCode == android.view.KeyEvent.KEYCODE_ENTER)
-                is TerminalCommand.Text -> imeProcessor.onTerminalInput(enter = command.text == "\r" || command.text == "\n")
-                else -> imeProcessor.onTerminalInput(enter = false)
+            val input = when (command) {
+                is TerminalCommand.Scroll, is TerminalCommand.SetViewportTopRow, TerminalCommand.ToggleAutoScroll -> null
+                is TerminalCommand.Key -> if (command.down) otherInputOfKey(command.keyCode) else null
+                is TerminalCommand.Text ->
+                    if (command.text == "\r" || command.text == "\n") OtherInput.ENTER else OtherInput.OTHER
+                is TerminalCommand.CursorMove, is TerminalCommand.Mouse -> OtherInput.CURSOR
             }
+            if (input != null) imeProcessor.onTerminalInput(input, SystemClock.uptimeMillis())
         }
-        onDispose { controller.onSubmit = null }
+        imeController.onKeyBarInput = { input -> imeProcessor.onTerminalInput(input, SystemClock.uptimeMillis()) }
+        onDispose {
+            controller.onSubmit = null
+            imeController.onKeyBarInput = null
+        }
     }
     val imeHost = rememberImeHost(
         onEditCommands = imeProcessor::process,
@@ -510,6 +520,25 @@ private fun rememberInputPipeline(
     )
     DisposableEffect(imeHost) {
         onDispose { imeHost.close() }
+    }
+    // after other input moved the cursor, it is found on the screen and the keyboard told where it is now
+    val view = LocalView.current
+    DisposableEffect(controller, imeProcessor, imeHost) {
+        val findCursor = Runnable {
+            if (!imeProcessor.watchingCursor) return@Runnable
+            val frame = controller.currentFrame() ?: return@Runnable
+            val row = frame.row(frame.viewportRow(frame.cursor.row)) ?: return@Runnable
+            val column = frame.cursor.column.coerceIn(0, row.columns)
+            val left = if (column > 0) row.textBetweenColumns(0, column - 1) else ""
+            val right = if (column < row.columns) row.textBetweenColumns(column, row.columns - 1) else ""
+            imeProcessor.onScreen(left, right, SystemClock.uptimeMillis())?.let(imeHost::updateSelection)
+        }
+        val listener: () -> Unit = { if (imeProcessor.watchingCursor) view.post(findCursor) }
+        controller.addFrameListener(listener)
+        onDispose {
+            controller.removeFrameListener(listener)
+            view.removeCallbacks(findCursor)
+        }
     }
     return translator to imeHost
 }

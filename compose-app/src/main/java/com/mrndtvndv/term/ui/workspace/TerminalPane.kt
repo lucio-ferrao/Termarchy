@@ -219,10 +219,17 @@ fun TerminalPane(
             },
             onKey = { keyCode ->
                 if (keyCode == KeyEvent.KEYCODE_ENTER) onLineSubmitted()
+                imeController.onKeyBarKey(keyCode)
                 sendKeyCode(session, keyCode, modifierKeys)
             },
-            onText = { text -> sendKeyBarText(session, text) },
-            onMacro = { steps -> sendKeyBarMacro(session, steps) },
+            onText = { text ->
+                imeController.onKeyBarText()
+                sendKeyBarText(session, text)
+            },
+            onMacro = { steps ->
+                imeController.onKeyBarText()
+                sendKeyBarMacro(session, steps)
+            },
             joystickMode = settings.arrowJoystickMode,
             tabsButton = tabsButton,
             agents = agentsSlot(programStatus) {

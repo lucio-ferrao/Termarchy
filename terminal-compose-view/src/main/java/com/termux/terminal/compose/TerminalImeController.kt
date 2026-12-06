@@ -3,6 +3,8 @@ package com.termux.terminal.compose
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.termux.terminal.compose.internal.ImeEditCommandProcessor
+import com.termux.terminal.compose.internal.otherInputOfKey
 
 /**
  * Platform IME visibility as observed by the terminal canvas.
@@ -59,6 +61,19 @@ class TerminalImeController {
      * shell can complete. The input session is restarted when they change.
      */
     var imeExtras: Map<String, List<String>> by mutableStateOf(emptyMap())
+
+    /** Told of what the key bar writes to the terminal itself, for the keyboard's mirror of the line. */
+    internal var onKeyBarInput: ((ImeEditCommandProcessor.OtherInput) -> Unit)? = null
+
+    /** The key bar sent [keyCode] to the terminal: an arrow only moves the cursor, other keys may change the line. */
+    fun onKeyBarKey(keyCode: Int) {
+        onKeyBarInput?.invoke(otherInputOfKey(keyCode))
+    }
+
+    /** The key bar sent text (or a macro) to the terminal, which may change the line. */
+    fun onKeyBarText() {
+        onKeyBarInput?.invoke(ImeEditCommandProcessor.OtherInput.OTHER)
+    }
 
     /** The latest visibility reported by the platform window insets. */
     val visibility: TerminalImeVisibility

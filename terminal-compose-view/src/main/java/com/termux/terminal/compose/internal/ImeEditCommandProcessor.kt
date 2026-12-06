@@ -1,5 +1,6 @@
 package com.termux.terminal.compose.internal
 
+import android.view.KeyEvent
 import androidx.compose.ui.text.input.BackspaceCommand
 import androidx.compose.ui.text.input.CommitTextCommand
 import androidx.compose.ui.text.input.DeleteAllCommand
@@ -42,6 +43,14 @@ import androidx.compose.ui.text.input.SetSelectionCommand
  * state, only that input reaches a [TerminalInput]. This keeps the state machine unit
  * testable and reusable if the terminal backend is replaced.
  */
+/** What a key that is not the keyboard's does to the line: an arrow or Home/End only moves the cursor. */
+internal fun otherInputOfKey(keyCode: Int): ImeEditCommandProcessor.OtherInput = when (keyCode) {
+    KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> ImeEditCommandProcessor.OtherInput.ENTER
+    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+    KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.KEYCODE_MOVE_END -> ImeEditCommandProcessor.OtherInput.CURSOR
+    else -> ImeEditCommandProcessor.OtherInput.OTHER
+}
+
 @Suppress("TooManyFunctions") // one transition handler per IME command and cursor invariant
 internal class ImeEditCommandProcessor(
     backend: TerminalInput
@@ -54,6 +63,12 @@ internal class ImeEditCommandProcessor(
 
     // While the keyboard's commands are sent: input the terminal gets then is the keyboard's own.
     private var sending = false
+
+    // Until when (uptime milliseconds) the screen is watched for the cursor that other input moved, or 0.
+    private var watchCursorUntil = 0L
+
+    /** Input the terminal got that is not the keyboard's. */
+    enum class OtherInput { ENTER, CURSOR, OTHER }
 
     /** Semantic operations the IME needs from a terminal backend. */
     interface TerminalInput {
@@ -124,15 +139,52 @@ internal class ImeEditCommandProcessor(
     fun textAfterCursor(length: Int): String = line.after(length)
 
     /**
-     * Input the terminal got: unless it is the keyboard's own, an Enter ([enter]) starts a new line, and anything else
-     * may have changed the line, which is then unknown.
+     * Input the terminal got: unless it is the keyboard's own, an Enter starts a new line, a cursor move (an arrow, a
+     * click) is looked for on the screen for a moment ([onScreen]), and anything else may have changed the line, which
+     * is then unknown.
      */
-    fun onTerminalInput(enter: Boolean) {
+    fun onTerminalInput(input: OtherInput, now: Long) {
         if (sending) return
-        if (enter) line.newLine() else line.forget()
+        when (input) {
+            OtherInput.ENTER -> line.newLine()
+            OtherInput.CURSOR -> {
+                line.loseCursor()
+                watchCursorUntil = now + CURSOR_WATCH_MS
+            }
+            OtherInput.OTHER -> line.forget()
+        }
+    }
+
+    /** Whether new screens are wanted, to find the cursor that other input moved. */
+    val watchingCursor: Boolean get() = watchCursorUntil != 0L
+
+    /**
+     * A new screen while the cursor moved by other input is watched: [left] and [right] are the text of the cursor's
+     * row before and from it. Returns the keyboard's new position when the cursor is found somewhere else, for the
+     * keyboard to be told. Screens keep being read for a moment, as the program moves the cursor a little later; a
+     * cursor not found by then leaves the line unknown.
+     */
+    fun onScreen(left: String, right: String, now: Long): Int? {
+        if (watchCursorUntil == 0L) return null
+        if (now > watchCursorUntil) {
+            watchCursorUntil = 0L
+            if (line.isCursorLost) line.forget()
+            return null
+        }
+        val position = line.relocate(left, right) ?: return null
+        if (position == imeCursorPosition) return null
+        composingText = ""
+        composingStartPosition = NO_POSITION
+        clearTrackedCommit()
+        clearLastInsertion()
+        pendingRegion = null
+        imeCursorPosition = position
+        return position
     }
 
     fun process(commands: List<EditCommand>) {
+        // the keyboard goes on from where it knows the cursor is: other input is not looked for any more
+        if (!line.isCursorLost) watchCursorUntil = 0L
         sending = true
         try {
             processCommands(commands)
@@ -725,5 +777,6 @@ internal class ImeEditCommandProcessor(
     private companion object {
         const val NO_POSITION = -1
         const val DELETE_ALL_LIMIT = 100
+        const val CURSOR_WATCH_MS = 1500L
     }
 }

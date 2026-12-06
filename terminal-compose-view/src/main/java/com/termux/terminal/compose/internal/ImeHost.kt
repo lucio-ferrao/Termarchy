@@ -92,6 +92,11 @@ internal class ImeHost(
         node?.restart()
     }
 
+    /** Tells the keyboard its cursor is at [position] now, moved by other input (it reads the text there again). */
+    fun updateSelection(position: Int) {
+        node?.updateSelection(position)
+    }
+
     /** See [com.termux.terminal.compose.TerminalImeController.privateImeOptions]. */
     internal var privateImeOptions: String? = null
         private set
@@ -213,6 +218,13 @@ internal class ImeHostNode(
         sessionJob?.cancel()
         sessionJob = null
         open()
+    }
+
+    fun updateSelection(position: Int) {
+        if (sessionJob?.isActive != true) return
+        val hostView = requireView()
+        hostView.context.getSystemService(InputMethodManager::class.java)
+            ?.updateSelection(hostView, position, position, -1, -1)
     }
 
     private fun showSoftInput() {

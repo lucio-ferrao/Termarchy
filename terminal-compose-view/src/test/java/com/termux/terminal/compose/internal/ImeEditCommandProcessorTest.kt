@@ -468,15 +468,38 @@ class ImeEditCommandProcessorTest {
     @Test
     fun inputFromElsewhereMakesTheLineUnknownUntilEnter() {
         processor.process(listOf(CommitTextCommand("texto", 1)))
-        processor.onTerminalInput(enter = false)
+        processor.onTerminalInput(ImeEditCommandProcessor.OtherInput.OTHER, 0L)
 
         assertEquals("", processor.textBeforeCursor(64))
         processor.process(listOf(CommitTextCommand("mais", 1)))
         assertEquals("", processor.textBeforeCursor(64))
 
-        processor.onTerminalInput(enter = true)
+        processor.onTerminalInput(ImeEditCommandProcessor.OtherInput.ENTER, 0L)
         processor.process(listOf(CommitTextCommand("nova", 1)))
         assertEquals("nova", processor.textBeforeCursor(64))
+    }
+
+    @Test
+    fun aCursorMovedElsewhereIsFoundOnTheScreen() {
+        processor.process(listOf(CommitTextCommand("uma mensagem longa com várias linhas", 1)))
+        processor.onTerminalInput(ImeEditCommandProcessor.OtherInput.CURSOR, 0L)
+        assertEquals("", processor.textBeforeCursor(64))
+
+        // the cursor's row on the screen: the prompt, then the first words, the cursor before "longa"
+        assertEquals(13, processor.onScreen("❯ uma mensagem ", "longa com várias", 10L))
+        assertEquals("uma mensagem ", processor.textBeforeCursor(64))
+        assertEquals("longa com várias linhas", processor.textAfterCursor(64))
+    }
+
+    @Test
+    fun aCursorNotFoundOnTheScreenMakesTheLineUnknown() {
+        processor.process(listOf(CommitTextCommand("texto conhecido", 1)))
+        processor.onTerminalInput(ImeEditCommandProcessor.OtherInput.CURSOR, 0L)
+
+        assertEquals(null, processor.onScreen("outra coisa", " qualquer", 10L))
+        assertEquals(null, processor.onScreen("outra coisa", " qualquer", 2_000L))
+        assertEquals(false, processor.watchingCursor)
+        assertEquals("", processor.textBeforeCursor(64))
     }
 
     @Test
