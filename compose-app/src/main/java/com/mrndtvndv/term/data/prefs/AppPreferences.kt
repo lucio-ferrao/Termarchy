@@ -33,6 +33,7 @@ private object Key {
     const val OverlayKeyBar = "overlay_key_bar"
     const val AgentsSidebar = "agents_sidebar"
     const val LocalTerminal = "local_terminal"
+    const val TabletDisplay = "tablet_display"
     const val OverlayAgentsFab = "overlay_agents_fab"
     const val KeyBarLayout = "key_bar_layout"
     const val WallpaperUri = "terminal_wallpaper_uri"
@@ -87,6 +88,7 @@ private fun SharedPreferences.Editor.write(settings: AppSettings) {
     putBoolean(Key.OverlayKeyBar, settings.overlayKeyBar)
     putBoolean(Key.AgentsSidebar, settings.agentsSidebar)
     putBoolean(Key.LocalTerminal, settings.localTerminal)
+    putBoolean(Key.TabletDisplay, settings.tabletDisplay)
     putBoolean(Key.OverlayAgentsFab, settings.overlayAgentsFab)
     writeKeyBarLayout(settings.keyBarLayout)
     putString(Key.WallpaperUri, settings.wallpaperUri)
@@ -150,6 +152,7 @@ class AppPreferences(
             overlayKeyBar = prefs.getBoolean(Key.OverlayKeyBar, false),
             agentsSidebar = prefs.getBoolean(Key.AgentsSidebar, true),
             localTerminal = prefs.getBoolean(Key.LocalTerminal, false),
+            tabletDisplay = prefs.getBoolean(Key.TabletDisplay, false),
             overlayAgentsFab = prefs.getBoolean(Key.OverlayAgentsFab, false),
             keyBarLayout = loadKeyBarLayout(prefs),
             wallpaperUri = prefs.getString(Key.WallpaperUri, null),

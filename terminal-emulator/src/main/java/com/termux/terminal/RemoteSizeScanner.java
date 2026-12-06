@@ -6,10 +6,10 @@ package com.termux.terminal;
  * session: the program there writes for that size, not for this terminal's. A sequence split between reads is held
  * until the rest arrives. Anything that only looks like the start of one goes on as output.
  */
-final class RemoteSizeScanner {
+public final class RemoteSizeScanner {
 
     /** Receives the output in order, with the sizes where they were in it. */
-    interface Sink {
+    public interface Sink {
         void output(byte[] data, int offset, int length);
 
         void size(int columns, int rows);
@@ -25,7 +25,7 @@ final class RemoteSizeScanner {
     private final byte[] mHeld = new byte[MAX_LENGTH];
     private int mHeldLength;
 
-    void feed(byte[] data, int offset, int length, Sink sink) {
+    public void feed(byte[] data, int offset, int length, Sink sink) {
         int end = offset + length;
         int plainStart = offset;
         int i = offset;

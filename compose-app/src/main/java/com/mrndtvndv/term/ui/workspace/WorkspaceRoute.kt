@@ -138,27 +138,6 @@ fun WorkspaceRoute(
     // when back only pops a tab's inner stack.
     BackHandler(enabled = navigator.handlesBack, onBack = onBack)
 
-    // a read-only screen, in place of the workspace, of the sessions worked in before the one in use elsewhere
-    if (server.skiff != null && server.config.skiffReaderTiles > 0) {
-        if (skiffState.phase == SkiffPhase.Live) {
-            // keyed on the server too: a new connection has no terminals yet
-            LaunchedEffect(workspaceId, server, skiffSessions.keys) {
-                appViewModel.syncSkiffTabs(workspaceId, skiffSessions.keys.toList())
-            }
-        }
-        SkiffReaderScreen(
-            count = server.config.skiffReaderTiles,
-            sessions = skiffState.sessions,
-            tabs = workspace.tabs.filterIsInstance<Tab.Terminal>(),
-            terminals = terminals,
-            settings = settings,
-            appearance = appearance,
-            paneCallbacks = paneCallbacks,
-            onLead = { name -> appViewModel.leadSkiffSession(serverId, name) },
-        )
-        return
-    }
-
     val dialogActions = WorkspaceDialogController(
         appViewModel = appViewModel,
         serverId = serverId,
@@ -229,14 +208,14 @@ fun WorkspaceRoute(
         )
     }
     val selectedTab = workspace.tabs.firstOrNull { it.id == workspace.activeTabId }
-    // the skiff session worked in here, once it stays on screen: the read-only screens (a tablet beside) leave it for
-    // the others; a new terminal (a new connection) again
+    // the skiff session on screen, for the tablet display, which leaves it out; once it stays on screen it is the one
+    // worked in, which goes to the tablet when another is taken up
     val focusedSession = (selectedTab as? Tab.Terminal)?.skiffSession
-    val focusedTerminal = selectedTab?.id?.let { terminals[it]?.session }
-    LaunchedEffect(server, focusedSession, focusedTerminal) {
-        if (focusedSession == null || focusedTerminal == null) return@LaunchedEffect
+    LaunchedEffect(serverId, focusedSession) {
+        container.tabletDisplay.showing(serverId, focusedSession)
+        if (focusedSession == null) return@LaunchedEffect
         delay(FOCUS_SETTLE_MS)
-        appViewModel.focusSkiffSession(serverId, focusedSession)
+        container.tabletDisplay.worked(serverId, focusedSession)
     }
     // A terminal floats over the one on screen until closed: chosen from its card's menu, a skiff session an agent
     // just typed into (its "shown" time, recent and newer than the last one seen) or one reading a password.
@@ -739,7 +718,7 @@ internal fun TerminalHostCallbacks.paneCallbacks(
 )
 
 /** skiff's states drawn as herdr draws its agents: asking as blocked, ready as done. */
-internal val SkiffSessionState.asHerdr: HerdrAgentStatus
+private val SkiffSessionState.asHerdr: HerdrAgentStatus
     get() = when (this) {
         SkiffSessionState.Idle -> HerdrAgentStatus.Idle
         SkiffSessionState.Working -> HerdrAgentStatus.Working

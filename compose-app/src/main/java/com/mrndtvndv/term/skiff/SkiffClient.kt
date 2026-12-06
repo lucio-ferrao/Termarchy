@@ -71,12 +71,6 @@ class SkiffClient(private val session: SshSession) {
     /** A finished agent stops being ready once its session is looked at. */
     suspend fun seen(name: String) = run("seen", name)
 
-    /** The session is the one worked in on this device: read-only screens (a tablet beside) leave it for the others. */
-    suspend fun focus(name: String) = run("focus", name)
-
-    /** This device's terminal of the session leads it, so it takes its size. */
-    suspend fun lead(name: String) = run("lead", name)
-
     suspend fun kill(name: String) = run("kill", name)
 
     /** [space] null leaves the session without one. */

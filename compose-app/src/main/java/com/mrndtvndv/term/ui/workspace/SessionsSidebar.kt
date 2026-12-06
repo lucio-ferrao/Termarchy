@@ -7,6 +7,10 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,10 +69,10 @@ internal fun sessionsSidebarShown(): Boolean {
  * The sessions of the grid in its order, one line each with its state mark, under their spaces as headings, in the
  * look of herdr's sidebar; the one on screen is highlighted and a tap goes to another. The grid's actions are here
  * too: a long press opens a session's menu (rename, float, close) or, dragged, moves it beside another or, past the
- * list's right edge onto the terminal, floats it; the last line creates one. A tap on a space's heading folds it, its
- * sessions left out (those in [collapsedGroups]), or opens it; a long press drags it among the other spaces. Beside
- * the terminal in desktop mode, [SIDEBAR_WIDTH] wide; on the phone, half the screen beside it (see
- * [SessionsDrawer]), its lines laid out by [verticalArrangement].
+ * list's right edge onto the terminal, floats it; the last lines create one and open the settings. A tap on a space's
+ * heading folds it, its sessions left out (those in [collapsedGroups]), or opens it; a long press drags it among the
+ * other spaces. Beside the terminal in desktop mode, [SIDEBAR_WIDTH] wide; on the phone, half the screen beside it
+ * (see [SessionsDrawer]), its lines laid out by [verticalArrangement].
  */
 @Composable
 internal fun SessionsSidebar(
@@ -136,6 +140,22 @@ internal fun SessionsSidebar(
                 },
             ) {
                 NewSessionRow(addOptions = addOptions, onNew = actions::onNewTab)
+            }
+        }
+        item(key = "settings") {
+            Box(modifier = Modifier.fillMaxWidth().clickable(onClick = actions::onOpenSettings)) {
+                SessionLine(
+                    mark = {
+                        Icon(
+                            Icons.Rounded.Settings,
+                            contentDescription = null,
+                            tint = palette.unknown,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    },
+                    text = "Settings",
+                    color = palette.unknown,
+                )
             }
         }
     }

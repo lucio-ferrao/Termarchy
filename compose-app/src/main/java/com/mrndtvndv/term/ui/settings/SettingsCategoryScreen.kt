@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import com.mrndtvndv.term.ui.settings.categories.appearanceSettings
 import com.mrndtvndv.term.ui.settings.categories.debuggingSettings
+import com.mrndtvndv.term.ui.settings.categories.displaySettings
 import com.mrndtvndv.term.ui.settings.categories.keyboardSettings
 import com.mrndtvndv.term.ui.settings.categories.terminalSettings
 import com.mrndtvndv.term.ui.settings.categories.wallpaperSettings
@@ -63,6 +64,7 @@ fun SettingsCategoryScreen(category: SettingsCategory, state: SettingsState, onB
                 SettingsCategory.TERMINAL -> terminalSettings(state)
                 SettingsCategory.WORKSPACES -> workspacesSettings(state)
                 SettingsCategory.KEYBOARD -> keyboardSettings(state)
+                SettingsCategory.DISPLAY -> displaySettings(state)
                 SettingsCategory.DEBUGGING -> debuggingSettings(state)
             }
         }

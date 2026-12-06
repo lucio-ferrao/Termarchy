@@ -170,12 +170,6 @@ public final class TerminalSession extends TerminalOutput implements AutoCloseab
     /** True after the terminal session and its backend have been disposed. Access under this object's monitor. */
     private volatile boolean mClosed;
 
-    /**
-     * Shown only, never typed in: what the user does (keys, text, mouse, focus) is not sent, only the terminal's
-     * answers to its program's queries.
-     */
-    private volatile boolean mReadOnly;
-
     private static final String LOG_TAG = "TerminalSession";
 
     private static final class GhosttyBackendResources implements BackendResources {
@@ -532,25 +526,9 @@ public final class TerminalSession extends TerminalOutput implements AutoCloseab
         return mGhosttyKittyKeyboardFlags;
     }
 
-    public void setReadOnly(boolean readOnly) {
-        mReadOnly = readOnly;
-    }
-
-    public boolean isReadOnly() {
-        return mReadOnly;
-    }
-
-    /** Write data to the shell process. Nothing is written to a {@link #setReadOnly read-only} session. */
+    /** Write data to the shell process. */
     @Override
     public void write(byte[] data, int offset, int count) {
-        if (mReadOnly) {
-            return;
-        }
-        writeReply(data, offset, count);
-    }
-
-    /** The terminal's answer to a query of its program: written even to a read-only session. */
-    void writeReply(byte[] data, int offset, int count) {
         if (mClosed || mProcessExited) {
             return;
         }

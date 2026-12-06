@@ -31,6 +31,13 @@ fun herdrAttachCommand(terminalId: String, controlSocketPath: String): String = 
  */
 fun skiffOpenCommand(name: String): String = loginScript("exec env ZMX_REPORT_SIZE=1 skiff open ${shellQuote(name)}")
 
+/**
+ * Attaches a tile of the tablet display to the skiff session [name]: it takes the lead at once, so that the session
+ * takes the tile's size, and reports the size when another client takes the lead from it.
+ */
+fun skiffDisplayCommand(name: String): String =
+    loginScript("exec env ZMX_REPORT_SIZE=1 ZMX_LEAD=1 skiff open ${shellQuote(name)}")
+
 /** A skiff command, for its exit status and output. */
 fun skiffCommand(vararg args: String): String =
     loginScript("exec skiff " + args.joinToString(" ") { shellQuote(it) })

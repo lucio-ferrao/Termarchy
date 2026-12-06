@@ -31,11 +31,6 @@ data class SkiffSession(
     val input: String? = null,
     /** When an agent last typed into it (`skiff run`, `skiff send`), in Unix milliseconds: it floats then. */
     val shown: Long? = null,
-    /**
-     * When a device last put it on screen to work in it (`skiff focus`), in Unix milliseconds: a read-only screen
-     * shows the sessions focused before the latest.
-     */
-    val focused: Long? = null,
     /** The link to the Claude conversation in it on claude.ai, to go on with it in the Claude app. */
     @SerialName("claude_url") val claudeUrl: String? = null,
 )

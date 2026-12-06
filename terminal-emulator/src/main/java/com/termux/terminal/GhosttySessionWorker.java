@@ -678,7 +678,6 @@ final class GhosttySessionWorker extends Thread {
     }
 
     private void handleMouseEvent(GhosttyMouseEvent event) {
-        if (mSession.isReadOnly()) return;
         boolean appendedOutput = appendQueuedOutputBeforeInput();
         queueMouseEvent(event);
         publishPredrainedOutput(appendedOutput);
@@ -729,7 +728,6 @@ final class GhosttySessionWorker extends Thread {
     }
 
     private void handleFocusEvent(boolean focused) {
-        if (mSession.isReadOnly()) return;
         boolean appendedOutput = appendQueuedOutputBeforeInput();
         int result = mContent.setFocus(focused);
         if (result < 0) {
@@ -933,7 +931,7 @@ final class GhosttySessionWorker extends Thread {
         while (true) {
             int written = mContent.drainPendingOutput(mDrainBuffer, 0, mDrainBuffer.length);
             if (written <= 0) break;
-            mSession.writeReply(mDrainBuffer, 0, written);
+            mSession.write(mDrainBuffer, 0, written);
         }
     }
 
