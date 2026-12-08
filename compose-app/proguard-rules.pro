@@ -20,7 +20,7 @@
 -dontwarn org.openjsse.**
 -dontwarn sun.security.x509.X509Key
 
-# The tablet display's tiles get their terminal's output from native code, by name.
+# The tiles of Viewarchy's display get their terminal's output from native code, by name.
 -keep class com.mrndtvndv.term.display.TileOutput {
     public void onNativeSshOutput(byte[]);
     public void onNativeSshClosed();

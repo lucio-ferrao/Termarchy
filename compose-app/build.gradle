@@ -171,8 +171,6 @@ dependencies {
     implementation "com.mikepenz:multiplatform-markdown-renderer-code:$markdownRendererVersion"
     implementation 'dev.chrisbanes.haze:haze:2.0.1'
     implementation 'dev.chrisbanes.haze:haze-blur:2.0.1'
-    // The QR code of the tablet display's address
-    implementation 'com.google.zxing:core:3.5.4'
 
     // Navigation 3
     implementation "androidx.navigation3:navigation3-runtime:$navigation3Version"

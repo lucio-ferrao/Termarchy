@@ -2,7 +2,7 @@ package com.mrndtvndv.term
 
 import android.content.Context
 import android.util.DisplayMetrics
-import com.mrndtvndv.term.display.TabletDisplay
+import com.mrndtvndv.term.display.DisplayWindows
 import com.mrndtvndv.term.data.prefs.AppPreferences
 import com.mrndtvndv.term.data.prefs.CustomFontStore
 import com.mrndtvndv.term.server.AppSessionManager
@@ -29,16 +29,15 @@ class AppContainer(context: Context) {
 
     val workspaceRepository: WorkspaceRepository = WorkspaceRepository.create(appContext.filesDir)
 
-    val tabletDisplay = TabletDisplay(appContext, sessionManager.coordinator)
+    val displayWindows = DisplayWindows(appContext, sessionManager.coordinator)
+
+    val sessionWindows = SessionWindows()
 
     init {
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
             workspaceRepository.persistenceError.filterNotNull().distinctUntilChanged().collect { message ->
                 sessionManager.notificationState.post("Couldn't save workspace state", message)
             }
-        }
-        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
-            preferences.settings.map { it.tabletDisplay }.distinctUntilChanged().collect(tabletDisplay::setEnabled)
         }
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
             preferences.settings

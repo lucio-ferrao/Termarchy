@@ -5,7 +5,8 @@ import com.mrndtvndv.term.ui.notification.NotificationDestination
 import com.termux.terminal.TerminalSession
 
 /**
- * The live UI half of the session manager, implemented by MainActivity.
+ * The live UI half of the session manager, implemented by the window last resumed (MainActivity or a session's own,
+ * SessionActivity).
  *
  * The manager holds only a weak reference so an activity that is destroyed
  * (e.g. dismissed from recents) can be garbage-collected while the sessions

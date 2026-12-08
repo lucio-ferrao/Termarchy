@@ -79,6 +79,11 @@ class AppViewModel(
     private val logEvent: (String) -> Unit = { Log.i("NotifRoute", it) },
     /** Whether the local terminal is on in the settings. */
     private val localTerminalEnabled: () -> Boolean = { true },
+    /**
+     * The main window's: it reopens the workspace the app was in and follows the servers' ends. A skiff session's own
+     * window ([com.mrndtvndv.term.SessionActivity]) has neither.
+     */
+    private val main: Boolean = true,
 ) : ViewModel() {
 
     private val coordinator: ServerCoordinatorAccess get() = sessionManager.coordinator
@@ -97,6 +102,18 @@ class AppViewModel(
     val workspaces: StateFlow<WorkspaceState> = repository.state
     val navigator = AppNavigator(repository.state)
 
+    /**
+     * The tab last asked to be shown (chosen in the list, from a notification, a new session) until the workspace takes
+     * it: a skiff session's opens in its own window.
+     */
+    private val _shownTab = MutableStateFlow<String?>(null)
+    val shownTab: StateFlow<String?> = _shownTab.asStateFlow()
+
+    /** The workspace took [tabId], asked to be shown. */
+    fun tabShown(tabId: String) {
+        _shownTab.compareAndSet(tabId, null)
+    }
+
     /** Bumped by each navigation, so a late connection or Herdr action never navigates over a newer one. */
     private var navigationIntent = 0L
 
@@ -106,8 +123,10 @@ class AppViewModel(
     init {
         reloadServers()
         _serverListState.update { it.copy(activeIds = coordinator.activeIds) }
-        observeSessionFinishes()
-        restoreActiveWorkspace()
+        if (main) {
+            observeSessionFinishes()
+            restoreActiveWorkspace()
+        }
     }
 
     /**
@@ -421,6 +440,11 @@ class AppViewModel(
         connectServer(serverId, ::openServer)
     }
 
+    /** Connects to [serverId] when it is not, opening nothing: a session's window brought back after the app ended. */
+    fun connectInPlace(serverId: String) {
+        if (getServer(serverId) == null) connectServer(serverId) {}
+    }
+
     private fun connectServer(serverId: String, onConnected: (Server) -> Unit) {
         if (serverRepository.get(serverId) == null) {
             reportUnknownServer()
@@ -516,6 +540,7 @@ class AppViewModel(
         if (repository.state.value.workspaces.none { it.id == workspaceId }) return
         navigationIntent++
         if (tabId != null) repository.activateTab(tabId) else repository.activateWorkspace(workspaceId)
+        _shownTab.value = tabId
         navigator.openWorkspace(workspaceId)
     }
 
@@ -581,7 +606,9 @@ class AppViewModel(
             return
         }
         navigationIntent++
-        repository.openTab(workspaceId, Tab.Terminal(newId(), name = name, cwd = workspace.root, skiffSession = name))
+        val tab = Tab.Terminal(newId(), name = name, cwd = workspace.root, skiffSession = name)
+        repository.openTab(workspaceId, tab)
+        _shownTab.value = tab.id
     }
 
     /**
@@ -727,6 +754,7 @@ class AppViewModel(
     fun activateTab(tabId: String) {
         navigationIntent++
         repository.activateTab(tabId)
+        _shownTab.value = tabId
     }
 
     /** Selects a tab of [workspaceId]. Selection is local only and never focuses anything on a Herdr server. */

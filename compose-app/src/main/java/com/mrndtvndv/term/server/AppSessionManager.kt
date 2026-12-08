@@ -165,6 +165,11 @@ class AppSessionManager private constructor(context: Context) : AppSessionManage
         hostRef = host?.let { WeakReference(it) }
     }
 
+    /** [host] is going: no longer the host, unless another window took over since. */
+    fun clearHost(host: SessionHost) {
+        if (hostRef?.get() === host) hostRef = null
+    }
+
     override fun observeTerminalProgress(session: TerminalSession): StateFlow<TerminalProgress?> =
         terminalProgress.observe(session)
 

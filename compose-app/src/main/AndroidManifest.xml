@@ -44,6 +44,17 @@
             </intent-filter>
         </activity>
 
+        <!-- A skiff session's own window: one task per session (found by its address), named after it in the recents. -->
+        <activity
+            android:name="com.mrndtvndv.term.SessionActivity"
+            android:exported="false"
+            android:documentLaunchMode="intoExisting"
+            android:autoRemoveFromRecents="true"
+            android:taskAffinity="${applicationId}.session"
+            android:enableOnBackInvokedCallback="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation" />
+
         <!-- Port forwards asked by the Keyarchy keyboard; the service checks the caller's package itself. -->
         <service
             android:name="com.mrndtvndv.term.service.PortForwardService"
@@ -59,6 +70,12 @@
         <provider
             android:name="com.mrndtvndv.term.herdr.AgentStateProvider"
             android:authorities="${applicationId}.agents"
+            android:exported="true" />
+
+        <!-- The skiff sessions for the display of Viewarchy; the provider checks the caller's package itself. -->
+        <provider
+            android:name="com.mrndtvndv.term.display.WindowsProvider"
+            android:authorities="${applicationId}.windows"
             android:exported="true" />
 
         <provider

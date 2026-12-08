@@ -46,9 +46,11 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mrndtvndv.term.AppContainer
 import com.mrndtvndv.term.AppViewModel
+import com.mrndtvndv.term.SessionWindow
 import com.mrndtvndv.term.TabType
 import com.mrndtvndv.term.data.prefs.AppSettings
 import com.mrndtvndv.term.navigation.WorkspaceNavigator
@@ -72,6 +74,7 @@ import com.mrndtvndv.term.skiff.SkiffSessionState
 import com.mrndtvndv.term.skiff.SkiffState
 import com.mrndtvndv.term.skiff.shownName
 import com.mrndtvndv.term.workspace.Tab
+import com.mrndtvndv.term.workspace.Workspace
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.compose.TerminalThumbnail
 import java.io.File
@@ -158,30 +161,35 @@ fun WorkspaceRoute(
     val canAddGit = server.sshSession != null
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val context = LocalContext.current
     val singleServer = LocalSingleRemoteServer.current
-    // a skiff server's sessions come grouped by space, those without one first, the spaces in skiff's order (that
-    // of its list) and each one in tab order
-    val spaceOrder = skiffState.sessions.mapNotNull { it.space }.distinct()
-    val cards = workspace.tabs.map { tab ->
-        tabCard(tab, terminals, tab.id == workspace.activeTabId, singleServer, skiffSessions)
-    }.let { cards ->
-        if (server.skiff == null) {
-            cards
-        } else {
-            cards.sortedWith(
-                compareBy(
-                    { it.group != null },
-                    { spaceOrder.indexOf(it.group).let { at -> if (at < 0) Int.MAX_VALUE else at } },
-                    { it.group },
-                ),
-            )
+    // On a skiff server each session has a window of its own (SessionActivity), switched to as the apps are: here the
+    // list of them, and the tabs that are no sessions. A session chosen (in the list, from a notification, a new one)
+    // opens in its window.
+    val windows = server.skiff != null
+    val selectedTab = workspace.tabs.firstOrNull { it.id == workspace.activeTabId }
+    val listOnly = windows && (selectedTab == null || (selectedTab as? Tab.Terminal)?.skiffSession != null)
+    // the tab whose terminal is on screen here: none while the list is
+    val onScreenTabId = if (listOnly) null else workspace.activeTabId
+    val visibleWindows by container.sessionWindows.visible.collectAsState()
+    // a session in its own window on screen does not float: it is there
+    val inWindow = { tab: Tab.Terminal -> tab.skiffSession?.let { SessionWindow(serverId, it) in visibleWindows } == true }
+    if (windows) {
+        val shownTab by appViewModel.shownTab.collectAsState()
+        LaunchedEffect(shownTab, workspace.tabs) {
+            val id = shownTab ?: return@LaunchedEffect
+            val tab = workspace.tabs.firstOrNull { it.id == id } ?: return@LaunchedEffect
+            appViewModel.tabShown(id)
+            val name = (tab as? Tab.Terminal)?.skiffSession ?: return@LaunchedEffect
+            container.sessionWindows.open(context, SessionWindow(serverId, name))
         }
     }
+    val cards = tabCards(workspace.tabs, terminals, workspace.activeTabId, singleServer, skiffState.takeIf { server.skiff != null })
     // the sessions of a folded space are left out, but for the one on screen
     val shownCards = cards.filter { it.group !in skiffState.collapsed || it.current }
     // in desktop mode, the sessions beside the terminal to go from one to another without the grid; on the phone, the
     // same list comes in from the left over half the screen
-    val sidebarShown = sessionsSidebarShown()
+    val sidebarShown = sessionsSidebarShown() && !listOnly
     val sessions = rememberSessionsDrawerState()
     // the keyboard of the session left behind would cover the list
     LaunchedEffect(sessions.open) {
@@ -207,15 +215,17 @@ fun WorkspaceRoute(
             },
         )
     }
-    val selectedTab = workspace.tabs.firstOrNull { it.id == workspace.activeTabId }
-    // the skiff session on screen, for the tablet display, which leaves it out; once it stays on screen it is the one
-    // worked in, which goes to the tablet when another is taken up
-    val focusedSession = (selectedTab as? Tab.Terminal)?.skiffSession
-    LaunchedEffect(serverId, focusedSession) {
-        container.tabletDisplay.showing(serverId, focusedSession)
+    // the skiff session on screen, for the display of Viewarchy, which leaves it out; once it stays on screen it is the
+    // one worked in, which goes to the display when left, for another or another app (a session's window says so itself)
+    val focusedSession = if (windows) null else (selectedTab as? Tab.Terminal)?.skiffSession
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val started = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+    LaunchedEffect(serverId, focusedSession, started) {
+        if (!started) return@LaunchedEffect container.displayWindows.hidden(serverId, focusedSession)
+        container.displayWindows.showing(serverId, focusedSession)
         if (focusedSession == null) return@LaunchedEffect
         delay(FOCUS_SETTLE_MS)
-        container.tabletDisplay.worked(serverId, focusedSession)
+        container.displayWindows.worked(serverId, focusedSession)
     }
     // A terminal floats over the one on screen until closed: chosen from its card's menu, a skiff session an agent
     // just typed into (its "shown" time, recent and newer than the last one seen) or one reading a password.
@@ -223,7 +233,7 @@ fun WorkspaceRoute(
     val skiffTabs = workspace.tabs.filterIsInstance<Tab.Terminal>().filter { it.skiffSession != null }
     val askingTab = skiffTabs.firstOrNull { skiffSessions[it.skiffSession]?.input == "password" }
     LaunchedEffect(askingTab?.id) {
-        if (askingTab != null && askingTab.id != workspace.activeTabId) floatedTab = askingTab.id
+        if (askingTab != null && askingTab.id != onScreenTabId && !inWindow(askingTab)) floatedTab = askingTab.id
     }
     val lastShown = remember { mutableMapOf<String, Long>() }
     LaunchedEffect(skiffTabs.map { it.id to skiffSessions[it.skiffSession]?.shown }) {
@@ -232,47 +242,20 @@ fun WorkspaceRoute(
             val shown = skiffSessions[tab.skiffSession]?.shown ?: return@forEach
             val new = shown > (lastShown[tab.id] ?: 0L) && now - shown < SHOWN_RECENT_MS
             lastShown[tab.id] = shown
-            if (new && tab.id != workspace.activeTabId) floatedTab = tab.id
+            if (new && tab.id != onScreenTabId && !inWindow(tab)) floatedTab = tab.id
         }
     }
-    val floatingTab = (workspace.tabs.firstOrNull { it.id == floatedTab && it.id != workspace.activeTabId } as? Tab.Terminal)
-        ?.takeIf { !gridVisible }
+    val floatingTab = (workspace.tabs.firstOrNull { it.id == floatedTab && it.id != onScreenTabId } as? Tab.Terminal)
+        ?.takeIf { !gridVisible && !inWindow(it) }
     // its shell ended (exit): it closes
     val floatingEnded = floatingTab?.let { terminals[it.id]?.running == false } == true
     LaunchedEffect(floatingEnded) { if (floatingEnded) floatedTab = null }
-    // A floating terminal, with its own zoom: the font size it shows and pinches is floatingFontSize, the rest of the
-    // settings shared. Inside the app, or over the other apps.
+    // A floating terminal ([FloatingTerminalTab]), inside the app or over the other apps.
     val floatingTerminal: @Composable (Tab.Terminal, TerminalEntry?, AppSettings) -> Unit = { tab, entry, current ->
-        TerminalTab(
-            serverId = serverId,
-            tab = tab,
-            entry = entry,
-            isActive = true,
-            appViewModel = appViewModel,
-            workspaceViewModel = workspaceViewModel,
-            settings = current.copy(fontSize = current.floatingFontSize ?: current.fontSize),
-            appearance = appearance,
-            paneCallbacks = { session ->
-                val shared = paneCallbacks(session)
-                TerminalPaneCallbacks(
-                    onUploadMedia = shared.onUploadMedia,
-                    onUploadFile = shared.onUploadFile,
-                    onCommitContent = shared.onCommitContent,
-                    onOpenUrl = shared.onOpenUrl,
-                    onUpdateSettings = { change ->
-                        shared.onUpdateSettings { stored ->
-                            val changed = change(stored.copy(fontSize = stored.floatingFontSize ?: stored.fontSize))
-                            changed.copy(fontSize = stored.fontSize, floatingFontSize = changed.fontSize)
-                        }
-                    },
-                )
-            },
-            tabsButton = null,
-        )
+        FloatingTerminalTab(serverId, tab, entry, appViewModel, workspaceViewModel, current, appearance, paneCallbacks)
     }
-    // With Termarchy in the background (the Claude app in front, say), a session the agent shows or that asks for a
-    // password floats over the other apps instead; coming back, it goes on floating inside.
-    val context = LocalContext.current
+    // With Termarchy in the background (the Claude app in front, say, or a session's window), a session the agent shows
+    // or that asks for a password floats over the other apps instead; coming back, it goes on floating inside.
     val overlay = remember { OverlayTerminal(context) }
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -294,6 +277,9 @@ fun WorkspaceRoute(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, server) {
         val lifecycle = lifecycleOwner.lifecycle
+        // the session's own window is on screen: it shows it already
+        fun windowShows(tab: Tab.Terminal) =
+            tab.skiffSession?.let { SessionWindow(serverId, it) in container.sessionWindows.visible.value } == true
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> overlay.tabId?.let { tabId ->
@@ -304,6 +290,7 @@ fun WorkspaceRoute(
                 Lifecycle.Event.ON_STOP -> floatedTab?.let { tabId ->
                     val tabs = appViewModel.workspaces.value.workspaces.firstOrNull { it.id == workspaceId }?.tabs.orEmpty()
                     val tab = tabs.firstOrNull { it.id == tabId } as? Tab.Terminal ?: return@let
+                    if (windowShows(tab)) return@let
                     val session = tab.skiffSession?.let { name ->
                         server.skiff?.state?.value?.sessions?.firstOrNull { it.name == name }
                     }
@@ -337,9 +324,19 @@ fun WorkspaceRoute(
                         if (!asking) askedBefore.remove(tab.id)
                         if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@forEach
                         if (shown != null) lastShown[tab.id] = shown
+                        if (windowShows(tab)) return@forEach
                         if (newShown || newAsking || overlay.tabId == tab.id) overlay.show(tab.id, session.shownName, asking)
                     }
                 }
+            }
+        }
+        // its window coming to the front, the session floating over it goes
+        scope.launch {
+            container.sessionWindows.visible.collect {
+                val tabId = overlay.tabId ?: return@collect
+                val tabs = appViewModel.workspaces.value.workspaces.firstOrNull { it.id == workspaceId }?.tabs.orEmpty()
+                val tab = tabs.firstOrNull { it.id == tabId } as? Tab.Terminal ?: return@collect
+                if (windowShows(tab)) overlay.hide()
             }
         }
         onDispose {
@@ -354,7 +351,7 @@ fun WorkspaceRoute(
             // the session on screen ended: back to the list, which no longer has it
             val shownEnded = (selectedTab as? Tab.Terminal)?.skiffSession?.let { it !in skiffSessions } == true
             appViewModel.syncSkiffTabs(workspaceId, skiffSessions.keys.toList())
-            if (shownEnded) {
+            if (shownEnded && !listOnly) {
                 focusManager.clearFocus(force = true)
                 keyboardController?.hide()
                 if (sidebarShown) gridVisible = true else sessions.open()
@@ -362,23 +359,10 @@ fun WorkspaceRoute(
         }
     }
 
-    // a session dropped beside another space's card moves to that space
-    val groupedActions = if (server.skiff == null) gridActions else object : TabsGridActions by gridActions {
-        override fun onMoveTab(id: String, targetId: String, after: Boolean) {
-            val moved = cards.firstOrNull { it.id == id } ?: return
-            val target = cards.firstOrNull { it.id == targetId } ?: return
-            gridActions.onMoveTab(id, targetId, after)
-            val name = (workspace.tabs.firstOrNull { it.id == id } as? Tab.Terminal)?.skiffSession ?: return
-            if (target.group != moved.group) appViewModel.moveSkiffSession(serverId, name, target.group)
-        }
-
-        override fun onToggleGroup(group: String) {
-            appViewModel.setSkiffSpaceCollapsed(serverId, group, group !in skiffState.collapsed)
-        }
-
-        override fun onArrangeGroups(order: List<String>) {
-            appViewModel.arrangeSkiffSpaces(serverId, order)
-        }
+    val groupedActions = if (server.skiff == null) {
+        gridActions
+    } else {
+        skiffGridActions(gridActions, cards, workspace, appViewModel, skiffState.collapsed)
     }
     val cardActions = object : TabsGridActions by groupedActions {
         override fun onFloatTab(id: String) {
@@ -401,96 +385,114 @@ fun WorkspaceRoute(
         }
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
             // pages in the order of the cards, so swiping goes through the sessions as the grid lists them; on the
-            // phone from the one on screen on, so that left of any session is always the list
+            // phone from the one on screen on, so that left of any session is always the list. Sessions with windows
+            // of their own have no page.
             val tabsById = workspace.tabs.associateBy { it.id }
-            val pagedCards = if (sidebarShown) {
-                shownCards
+            val pageCards = if (windows) {
+                shownCards.filter { (tabsById[it.id] as? Tab.Terminal)?.skiffSession == null }
             } else {
-                shownCards.drop(shownCards.indexOfFirst { it.current }.coerceAtLeast(0))
+                shownCards
             }
-            SessionsDrawer(
-                state = sessions,
-                enabled = !sidebarShown,
-                list = {
-                    SessionsSidebar(
-                        cards = cards,
-                        collapsedGroups = skiffState.collapsed,
-                        actions = cardActions,
-                        addOptions = addOptions,
-                        onSelect = { id ->
-                            if (id == workspace.activeTabId) sessions.close() else appViewModel.selectTab(workspace.id, id)
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.Center,
-                    )
-                },
-            ) {
-                WorkspacePager(
-                    tabs = pagedCards.map { tabsById.getValue(it.id) },
-                    currentTabId = workspace.activeTabId,
-                    onSelectTab = { appViewModel.selectTab(workspace.id, it.id) },
-                    empty = {
-                        WorkspaceEmptyState(
-                            canAddSftp = canAddSftp,
-                            canAddGit = canAddGit,
-                            onAdd = { appViewModel.addTab(workspace.id, it) },
+            val pagedCards = if (sidebarShown) {
+                pageCards
+            } else {
+                pageCards.drop(pageCards.indexOfFirst { it.current }.coerceAtLeast(0))
+            }
+            if (listOnly) {
+                SessionsSidebar(
+                    cards = cards,
+                    collapsedGroups = skiffState.collapsed,
+                    actions = cardActions,
+                    addOptions = addOptions,
+                    onSelect = { id -> appViewModel.selectTab(workspace.id, id) },
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.Center,
+                )
+            } else {
+                SessionsDrawer(
+                    state = sessions,
+                    enabled = !sidebarShown,
+                    list = {
+                        SessionsSidebar(
+                            cards = cards,
+                            collapsedGroups = skiffState.collapsed,
+                            actions = cardActions,
+                            addOptions = addOptions,
+                            onSelect = { id ->
+                                if (id == workspace.activeTabId) sessions.close() else appViewModel.selectTab(workspace.id, id)
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.Center,
                         )
                     },
-                ) { tab, isActive ->
-                    // Terminal pages are edge to edge; the other pages keep the system bars and IME clear.
-                    when (tab) {
-                        is Tab.Terminal -> CompositionLocalProvider(
-                            LocalKeyBarTitle provides cards.firstOrNull { it.id == tab.id }?.let { card ->
-                                val skiffSession = tab.skiffSession?.let(skiffSessions::get)
-                                KeyBarTitle(
-                                    title = card.title,
-                                    onOpen = if (sidebarShown) null else sessions::open,
-                                    claudeUrl = skiffSession?.claudeUrl,
-                                    claudeWorking = skiffSession?.state == SkiffSessionState.Working,
+                ) {
+                    WorkspacePager(
+                        tabs = pagedCards.map { tabsById.getValue(it.id) },
+                        currentTabId = workspace.activeTabId,
+                        onSelectTab = { appViewModel.selectTab(workspace.id, it.id) },
+                        empty = {
+                            WorkspaceEmptyState(
+                                canAddSftp = canAddSftp,
+                                canAddGit = canAddGit,
+                                onAdd = { appViewModel.addTab(workspace.id, it) },
+                            )
+                        },
+                    ) { tab, isActive ->
+                        // Terminal pages are edge to edge; the other pages keep the system bars and IME clear.
+                        when (tab) {
+                            is Tab.Terminal -> CompositionLocalProvider(
+                                LocalKeyBarTitle provides cards.firstOrNull { it.id == tab.id }?.let { card ->
+                                    val skiffSession = tab.skiffSession?.let(skiffSessions::get)
+                                    KeyBarTitle(
+                                        title = card.title,
+                                        onOpen = if (sidebarShown) null else sessions::open,
+                                        claudeUrl = skiffSession?.claudeUrl,
+                                        claudeWorking = skiffSession?.state == SkiffSessionState.Working,
+                                    )
+                                },
+                            ) {
+                                TerminalTab(
+                                    serverId = serverId,
+                                    tab = tab,
+                                    entry = terminals[tab.id],
+                                    isActive = isActive && !gridVisible && floatingTab == null && !sessions.visible,
+                                    appViewModel = appViewModel,
+                                    workspaceViewModel = workspaceViewModel,
+                                    settings = settings,
+                                    appearance = appearance,
+                                    paneCallbacks = paneCallbacks,
+                                    tabsButton = tabsButton,
                                 )
-                            },
-                        ) {
-                            TerminalTab(
-                                serverId = serverId,
-                                tab = tab,
-                                entry = terminals[tab.id],
-                                isActive = isActive && !gridVisible && floatingTab == null && !sessions.visible,
-                                appViewModel = appViewModel,
-                                workspaceViewModel = workspaceViewModel,
-                                settings = settings,
-                                appearance = appearance,
-                                paneCallbacks = paneCallbacks,
-                                tabsButton = tabsButton,
-                            )
-                        }
-                        is Tab.Sftp -> Box(modifier = Modifier.fillMaxSize().topBarsPadding().imePadding()) {
-                            SftpTab(
-                                appViewModel = appViewModel,
-                                browsers = container.workspaceRepository,
-                                server = server,
-                                navigator = navigator,
-                                tab = tab,
-                                isActive = isActive,
-                                tabsButton = tabsButton,
-                            )
-                        }
-                        is Tab.Git -> Box(modifier = Modifier.fillMaxSize().topBarsPadding().imePadding()) {
-                            GitTab(
-                                appViewModel = appViewModel,
-                                server = server,
-                                navigator = navigator,
-                                tab = tab,
-                                onBack = onBack,
-                                tabsButton = tabsButton,
-                            )
-                        }
-                        is Tab.Viewer -> Box(modifier = Modifier.fillMaxSize().topBarsPadding().imePadding()) {
-                            ViewerTab(
-                                client = server.sftpClient,
-                                tab = tab,
-                                onClose = { appViewModel.closeTab(tab.id) },
-                                tabsButton = tabsButton,
-                            )
+                            }
+                            is Tab.Sftp -> Box(modifier = Modifier.fillMaxSize().topBarsPadding().imePadding()) {
+                                SftpTab(
+                                    appViewModel = appViewModel,
+                                    browsers = container.workspaceRepository,
+                                    server = server,
+                                    navigator = navigator,
+                                    tab = tab,
+                                    isActive = isActive,
+                                    tabsButton = tabsButton,
+                                )
+                            }
+                            is Tab.Git -> Box(modifier = Modifier.fillMaxSize().topBarsPadding().imePadding()) {
+                                GitTab(
+                                    appViewModel = appViewModel,
+                                    server = server,
+                                    navigator = navigator,
+                                    tab = tab,
+                                    onBack = onBack,
+                                    tabsButton = tabsButton,
+                                )
+                            }
+                            is Tab.Viewer -> Box(modifier = Modifier.fillMaxSize().topBarsPadding().imePadding()) {
+                                ViewerTab(
+                                    client = server.sftpClient,
+                                    tab = tab,
+                                    onClose = { appViewModel.closeTab(tab.id) },
+                                    tabsButton = tabsButton,
+                                )
+                            }
                         }
                     }
                 }
@@ -504,7 +506,7 @@ fun WorkspaceRoute(
                     floatingTerminal(floatingTab, terminals[floatingTab.id], settings)
                 }
             }
-            if (!gridVisible && needsOverlayTabsButton(selectedTab, terminals, navigator)) {
+            if (!gridVisible && !listOnly && needsOverlayTabsButton(selectedTab, terminals, navigator)) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -572,6 +574,102 @@ private fun needsOverlayTabsButton(
     is Tab.Sftp, is Tab.Viewer -> false
 }
 
+/**
+ * The cards of [tabs], [currentId]'s the one on screen. A skiff server's sessions ([skiff], null on another server) come
+ * grouped by space, those without one first, the spaces in skiff's order (that of its list) and each one in tab order.
+ */
+internal fun tabCards(
+    tabs: List<Tab>,
+    terminals: Map<String, TerminalEntry>,
+    currentId: String?,
+    singleServer: Boolean,
+    skiff: SkiffState?,
+): List<TabCard> {
+    val sessions = skiff?.sessions.orEmpty().associateBy { it.name }
+    val cards = tabs.map { tab -> tabCard(tab, terminals, tab.id == currentId, singleServer, sessions) }
+    if (skiff == null) return cards
+    val spaceOrder = skiff.sessions.mapNotNull { it.space }.distinct()
+    return cards.sortedWith(
+        compareBy(
+            { it.group != null },
+            { spaceOrder.indexOf(it.group).let { at -> if (at < 0) Int.MAX_VALUE else at } },
+            { it.group },
+        ),
+    )
+}
+
+/**
+ * [actions] on a skiff server's [cards]: a session dropped beside another space's card moves to that space, and the
+ * spaces fold (those [collapsed] are) and are arranged on the server.
+ */
+internal fun skiffGridActions(
+    actions: TabsGridActions,
+    cards: List<TabCard>,
+    workspace: Workspace,
+    appViewModel: AppViewModel,
+    collapsed: Set<String>,
+): TabsGridActions = object : TabsGridActions by actions {
+    override fun onMoveTab(id: String, targetId: String, after: Boolean) {
+        val moved = cards.firstOrNull { it.id == id } ?: return
+        val target = cards.firstOrNull { it.id == targetId } ?: return
+        actions.onMoveTab(id, targetId, after)
+        val name = (workspace.tabs.firstOrNull { it.id == id } as? Tab.Terminal)?.skiffSession ?: return
+        if (target.group != moved.group) appViewModel.moveSkiffSession(workspace.serverId, name, target.group)
+    }
+
+    override fun onToggleGroup(group: String) {
+        appViewModel.setSkiffSpaceCollapsed(workspace.serverId, group, group !in collapsed)
+    }
+
+    override fun onArrangeGroups(order: List<String>) {
+        appViewModel.arrangeSkiffSpaces(workspace.serverId, order)
+    }
+}
+
+/**
+ * A floating terminal, with its own zoom: the font size it shows and pinches is floatingFontSize, the rest of the
+ * [settings] shared.
+ */
+@Suppress("LongParameterList")
+@Composable
+internal fun FloatingTerminalTab(
+    serverId: String,
+    tab: Tab.Terminal,
+    entry: TerminalEntry?,
+    appViewModel: AppViewModel,
+    workspaceViewModel: WorkspaceViewModel,
+    settings: AppSettings,
+    appearance: TerminalAppearance,
+    paneCallbacks: (TerminalSession) -> TerminalPaneCallbacks,
+) {
+    TerminalTab(
+        serverId = serverId,
+        tab = tab,
+        entry = entry,
+        isActive = true,
+        appViewModel = appViewModel,
+        workspaceViewModel = workspaceViewModel,
+        settings = settings.copy(fontSize = settings.floatingFontSize ?: settings.fontSize),
+        appearance = appearance,
+        paneCallbacks = { session ->
+            val shared = paneCallbacks(session)
+            TerminalPaneCallbacks(
+                onUploadMedia = shared.onUploadMedia,
+                onUploadFile = shared.onUploadFile,
+                onCommitContent = shared.onCommitContent,
+                onOpenUrl = shared.onOpenUrl,
+                onUpdateSettings = { change ->
+                    shared.onUpdateSettings { stored ->
+                        val changed = change(stored.copy(fontSize = stored.floatingFontSize ?: stored.fontSize))
+                        changed.copy(fontSize = stored.fontSize, floatingFontSize = changed.fontSize)
+                    }
+                },
+            )
+        },
+        tabsButton = null,
+    )
+}
+
 private fun tabCard(
     tab: Tab,
     terminals: Map<String, TerminalEntry>,
@@ -604,7 +702,7 @@ private fun tabCard(
 }
 
 @Composable
-private fun WorkspaceLoading() {
+internal fun WorkspaceLoading() {
     Box(modifier = Modifier.fillMaxSize()) {
         LoadingIndicator(modifier = Modifier.align(Alignment.Center))
     }
@@ -730,4 +828,4 @@ private val SkiffSessionState.asHerdr: HerdrAgentStatus
 private const val SHOWN_RECENT_MS = 60_000L
 
 /** How long a session stays on screen before it counts as the one worked in, so going through sessions does not. */
-private const val FOCUS_SETTLE_MS = 1_500L
+internal const val FOCUS_SETTLE_MS = 1_500L

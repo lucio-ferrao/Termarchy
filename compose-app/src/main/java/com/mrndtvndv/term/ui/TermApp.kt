@@ -144,7 +144,9 @@ fun TermApp(
                 val currentServer = currentWorkspace?.let { appViewModel.getServer(it.serverId) }
                 val terminals by (currentServer?.terminals ?: flowOf(emptyMap<String, TerminalEntry>()))
                     .collectAsStateWithLifecycle(initialValue = emptyMap())
+                // a skiff session's terminal is in its own window, not here
                 val currentSession = (activeTab as? Tab.Terminal)
+                    ?.takeIf { it.skiffSession == null || currentServer?.skiff == null }
                     ?.let { terminals[it.id] }
                     ?.takeIf { it.running }
                     ?.session

@@ -28,8 +28,6 @@ data class AppSettings(
     val agentsSidebar: Boolean,
     /** Offer a shell on this device (the local terminal) next to the servers. */
     val localTerminal: Boolean,
-    /** Serve the tablet display on the Wi-Fi: a browser there shows the sessions worked in before (TabletDisplay). */
-    val tabletDisplay: Boolean = false,
     val overlayAgentsFab: Boolean,
     val keyBarLayout: KeyBarLayout,
     val wallpaperUri: String?,
