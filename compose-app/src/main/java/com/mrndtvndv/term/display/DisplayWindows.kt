@@ -47,7 +47,8 @@ data class DisplayWindow(
  * The skiff sessions for the display of Viewarchy, the app that shows on a tablet the windows last left on the phone:
  * the sessions of the server on the phone's screen, when each was last left there and which one is there now, for
  * [WindowsProvider] to tell; and a session opened for a tile of the display, on its own SSH channel as the tile's own
- * client that leads it at the tile's size, its screen passed on and the terminal's answers back.
+ * client, its screen passed on and the terminal's answers back. The tile leads the session, at its size, when the
+ * session has just come to the display, or once written in.
  */
 class DisplayWindows(context: Context, private val servers: ServerCoordinatorAccess) {
     private val appContext = context.applicationContext
@@ -154,19 +155,19 @@ class DisplayWindows(context: Context, private val servers: ServerCoordinatorAcc
     }
 
     /**
-     * The session [id] opened for a tile of [columns] by [rows] cells: a socket with [WindowFrames] both ways, or null
-     * without a connection to its server.
+     * The session [id] opened for a tile of [columns] by [rows] cells, taking its lead when [lead]: a socket with
+     * [WindowFrames] both ways, or null without a connection to its server.
      */
-    fun open(id: String, columns: Int, rows: Int): ParcelFileDescriptor? {
+    fun open(id: String, columns: Int, rows: Int, lead: Boolean): ParcelFileDescriptor? {
         val serverId = id.substringBefore('/')
         val name = id.substringAfter('/', "")
         if (name.isEmpty()) return null
         val ssh = servers.getServer(serverId)?.sshSession ?: return null
         val (ours, theirs) = ParcelFileDescriptor.createSocketPair()
-        val tile = Tile(ours)
+        val tile = Tile(ours, lead)
         tiles.launch {
             val channel = try {
-                ssh.openShellChannel(TERM_TYPE, columns, rows, skiffDisplayCommand(name))
+                ssh.openShellChannel(TERM_TYPE, columns, rows, skiffDisplayCommand(name, lead))
             } catch (_: Exception) {
                 return@launch tile.close()
             }
@@ -175,8 +176,8 @@ class DisplayWindows(context: Context, private val servers: ServerCoordinatorAcc
         return theirs
     }
 
-    /** A tile of the display and the terminal of its session. */
-    internal class Tile(private val socket: ParcelFileDescriptor) {
+    /** A tile of the display and the terminal of its session, whose lead it took as it attached when [lead]. */
+    internal class Tile(private val socket: ParcelFileDescriptor, val lead: Boolean) {
         private val output = FileOutputStream(socket.fileDescriptor)
         private val input = DataInputStream(BufferedInputStream(FileInputStream(socket.fileDescriptor)))
         private var channel: SshShellChannel? = null
@@ -270,9 +271,9 @@ internal class TileOutput(private val tile: DisplayWindows.Tile) : RemoteSizeSca
     }
 
     override fun size(columns: Int, rows: Int) {
-        // zmx sends the screen twice as the tile attaches, each after the size: once attached, again as the tile takes
-        // the lead. The display starts afresh before the second, or its history would keep the first.
-        if (++sizes == 2) tile.send(WindowFrames.JSON, """{"type":"reset"}""".toByteArray())
+        // Taking the lead as it attaches, the tile gets the screen twice from zmx, each after the size: once attached,
+        // again as it leads. The display starts afresh before the second, or its history would keep the first.
+        if (++sizes == 2 && tile.lead) tile.send(WindowFrames.JSON, """{"type":"reset"}""".toByteArray())
         tile.send(WindowFrames.JSON, """{"type":"size","cols":$columns,"rows":$rows}""".toByteArray())
     }
 }

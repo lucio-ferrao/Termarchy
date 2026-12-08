@@ -14,7 +14,8 @@ import java.io.FileNotFoundException
 /**
  * The skiff sessions for the display of Viewarchy ([DisplayWindows]), at content://<package>.windows:
  * - windows: one row per session (id, title, kind "terminal", state, left, since, front), observed for changes;
- * - window?id=&cols=&rows=: the session opened for a tile, a socket with [WindowFrames] both ways.
+ * - window?id=&cols=&rows=[&lead=1]: the session opened for a tile, a socket with [WindowFrames] both ways; with lead,
+ *   the tile takes the session's lead (it has just come to the display).
  * Only Viewarchy may use it, by the UID Android stamps on the call; any other caller gets a [SecurityException].
  */
 class WindowsProvider : ContentProvider() {
@@ -45,7 +46,8 @@ class WindowsProvider : ContentProvider() {
         val columns = uri.getQueryParameter("cols")?.toIntOrNull()
         val rows = uri.getQueryParameter("rows")?.toIntOrNull()
         if (id == null || columns == null || rows == null) throw FileNotFoundException(uri.toString())
-        return windows.open(id, columns, rows) ?: throw FileNotFoundException("Not connected to the server of $id")
+        val lead = uri.getQueryParameter("lead") == "1"
+        return windows.open(id, columns, rows, lead) ?: throw FileNotFoundException("Not connected to the server of $id")
     }
 
     override fun getType(uri: Uri): String? = null

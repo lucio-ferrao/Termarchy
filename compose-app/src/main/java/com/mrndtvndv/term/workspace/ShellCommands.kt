@@ -32,11 +32,12 @@ fun herdrAttachCommand(terminalId: String, controlSocketPath: String): String = 
 fun skiffOpenCommand(name: String): String = loginScript("exec env ZMX_REPORT_SIZE=1 skiff open ${shellQuote(name)}")
 
 /**
- * Attaches a tile of the display of Viewarchy to the skiff session [name]: it takes the lead at once, so that the session
- * takes the tile's size, and reports the size when another client takes the lead from it.
+ * Attaches a tile of the display of Viewarchy to the skiff session [name], reporting the session's size so that the tile
+ * lays it out at it. With [lead] (the session has just come to the display) the tile takes the lead at once, and the
+ * session its size; otherwise only by being written in.
  */
-fun skiffDisplayCommand(name: String): String =
-    loginScript("exec env ZMX_REPORT_SIZE=1 ZMX_LEAD=1 skiff open ${shellQuote(name)}")
+fun skiffDisplayCommand(name: String, lead: Boolean): String =
+    loginScript("exec env ZMX_REPORT_SIZE=1 ${if (lead) "ZMX_LEAD=1 " else ""}skiff open ${shellQuote(name)}")
 
 /** A skiff command, for its exit status and output. */
 fun skiffCommand(vararg args: String): String =
