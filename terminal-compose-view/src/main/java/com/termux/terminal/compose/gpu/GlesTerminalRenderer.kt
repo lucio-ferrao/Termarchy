@@ -72,6 +72,13 @@ internal class GlesTerminalRenderer(
     private var viewportHeight = 1
     /** The viewport and scissor are moved for the content (moveContent) and must be put back. */
     private var contentMoved = false
+
+    /**
+     * The size the terminal's content is drawn at: the surface's, or larger by the pan over a frame larger than the
+     * surface, so that the part the surface is over is not clipped at the surface's own size.
+     */
+    private var drawWidth = 1
+    private var drawHeight = 1
     private var maxTextureSize = 0
     private var generation = 0L
     private var drawCount = 0L
@@ -142,11 +149,14 @@ internal class GlesTerminalRenderer(
 
     /**
      * Draws what follows moved left and up by the snapshot's pan, over a frame larger than the surface: the whole
-     * frame is drawn and the surface shows the part it is over. The rows stay below the top inset.
+     * frame is drawn, in an area grown by the pan past the surface's left and top edges, and the surface shows the
+     * part it is over. The rows stay below the top inset.
      */
     private fun moveContent(snapshot: GlesTerminalSnapshot) {
         if (snapshot.panXPx == 0 && snapshot.panYPx == 0) return
-        GLES30.glViewport(-snapshot.panXPx, snapshot.panYPx, viewportWidth, viewportHeight)
+        drawWidth = viewportWidth + snapshot.panXPx
+        drawHeight = viewportHeight + snapshot.panYPx
+        GLES30.glViewport(-snapshot.panXPx, 0, drawWidth, drawHeight)
         val contentHeight = (viewportHeight - snapshot.contentOffsetYPx.toInt()).coerceAtLeast(0)
         GLES30.glScissor(0, 0, viewportWidth, contentHeight)
         contentMoved = true
@@ -154,6 +164,8 @@ internal class GlesTerminalRenderer(
 
     private fun restoreContent() {
         if (!contentMoved) return
+        drawWidth = viewportWidth
+        drawHeight = viewportHeight
         GLES30.glViewport(0, 0, viewportWidth, viewportHeight)
         GLES30.glScissor(0, 0, viewportWidth, viewportHeight)
         contentMoved = false
@@ -163,6 +175,8 @@ internal class GlesTerminalRenderer(
         if (surface.isReleased()) return
         viewportWidth = width.coerceAtLeast(1)
         viewportHeight = height.coerceAtLeast(1)
+        drawWidth = viewportWidth
+        drawHeight = viewportHeight
         if (Log.isLoggable(TERMINAL_TRACE_TAG, Log.DEBUG)) {
             Log.d(
                 TERMINAL_TRACE_TAG,
@@ -271,8 +285,8 @@ internal class GlesTerminalRenderer(
                     drawImages(
                         placements = snapshot.frame.imagePlacements,
                         metrics = snapshot.metrics,
-                        viewportWidth = viewportWidth,
-                        viewportHeight = viewportHeight,
+                        viewportWidth = drawWidth,
+                        viewportHeight = drawHeight,
                         imageProgram = imageProgram,
                         offsetY = contentOffsetY,
                         filter = { it.zIndex < 0 }
@@ -302,8 +316,8 @@ internal class GlesTerminalRenderer(
                 ) {
                     currentResources.cursorEffects.draw(
                         plan = cursorEffectPlan,
-                        viewportWidth = viewportWidth,
-                        viewportHeight = viewportHeight,
+                        viewportWidth = drawWidth,
+                        viewportHeight = drawHeight,
                         offsetY = contentOffsetY
                     )
                 }
@@ -313,8 +327,8 @@ internal class GlesTerminalRenderer(
                     drawImages(
                         placements = snapshot.frame.imagePlacements,
                         metrics = snapshot.metrics,
-                        viewportWidth = viewportWidth,
-                        viewportHeight = viewportHeight,
+                        viewportWidth = drawWidth,
+                        viewportHeight = drawHeight,
                         imageProgram = imageProgram,
                         offsetY = contentOffsetY,
                         filter = { it.zIndex >= 0 }
@@ -477,8 +491,8 @@ internal class GlesTerminalRenderer(
         )
         if (!buffer.hasInstances()) return
         resources.program.bind(
-            viewportWidth,
-            viewportHeight,
+            drawWidth,
+            drawHeight,
             textured = false,
             resolveStyle = true,
             styleBackground = styleBackground,
@@ -546,8 +560,8 @@ internal class GlesTerminalRenderer(
         val texture = resources.atlas.textureId()
         if (texture == 0) throw GlesResourceException("atlas texture has id 0")
         resources.program.bind(
-            viewportWidth,
-            viewportHeight,
+            drawWidth,
+            drawHeight,
             textured = true,
             resolveStyle = true,
             reverseVideo = reverseVideo,
