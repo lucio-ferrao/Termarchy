@@ -2,6 +2,7 @@ package com.mrndtvndv.term
 
 import android.content.Context
 import android.util.DisplayMetrics
+import com.mrndtvndv.term.browser.BrowserTabs
 import com.mrndtvndv.term.display.DisplayWindows
 import com.mrndtvndv.term.data.prefs.AppPreferences
 import com.mrndtvndv.term.data.prefs.CustomFontStore
@@ -30,6 +31,7 @@ class AppContainer(context: Context) {
     val workspaceRepository: WorkspaceRepository = WorkspaceRepository.create(appContext.filesDir)
 
     val displayWindows = DisplayWindows(appContext, sessionManager.coordinator)
+    val browserTabs = BrowserTabs(sessionManager.coordinator)
 
     val sessionWindows = SessionWindows()
 

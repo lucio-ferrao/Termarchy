@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +52,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mrndtvndv.term.AppContainer
 import com.mrndtvndv.term.AppViewModel
 import com.mrndtvndv.term.SessionWindow
+import com.mrndtvndv.term.ui.browser.FloatingBrowser
+import com.mrndtvndv.term.ui.browser.rememberFloatedBrowserTab
 import com.mrndtvndv.term.TabType
 import com.mrndtvndv.term.data.prefs.AppSettings
 import com.mrndtvndv.term.navigation.WorkspaceNavigator
@@ -372,14 +375,26 @@ fun WorkspaceRoute(
         }
     }
     val addOptions = TabAddOptions(canAddSftp = canAddSftp, canAddGit = canAddGit, sessionsOnly = server.skiff != null)
+    // the tabs of the server's browser, in the sessions list after them, each opening a window of its own
+    val browserPages by (if (windows) container.browserTabs.pages(serverId) else flowOf(null))
+        .collectAsStateWithLifecycle(initialValue = null)
+    val listCards = cards + browserCards(browserPages)
+    val browserScope = rememberCoroutineScope()
+    // the tab an agent navigates floats over the terminal, as a session it types into does; or one floated from the list
+    val floatedBrowser = rememberFloatedBrowserTab(serverId, container)
+    val listActions = withBrowserCards(cardActions, context, serverId, server.sshSession, browserScope) { pageId ->
+        floatedBrowser.value = pageId
+        gridVisible = false
+        sessions.close()
+    }
     Row(modifier = Modifier.fillMaxSize()) {
         if (sidebarShown) {
             SessionsSidebar(
-                cards = cards,
+                cards = listCards,
                 collapsedGroups = skiffState.collapsed,
-                actions = cardActions,
+                actions = listActions,
                 addOptions = addOptions,
-                onSelect = cardActions::onSelectTab,
+                onSelect = listActions::onSelectTab,
                 modifier = Modifier.width(SIDEBAR_WIDTH),
             )
         }
@@ -400,11 +415,13 @@ fun WorkspaceRoute(
             }
             if (listOnly) {
                 SessionsSidebar(
-                    cards = cards,
+                    cards = listCards,
                     collapsedGroups = skiffState.collapsed,
-                    actions = cardActions,
+                    actions = listActions,
                     addOptions = addOptions,
-                    onSelect = { id -> appViewModel.selectTab(workspace.id, id) },
+                    onSelect = { id ->
+                        if (!openBrowserCard(context, serverId, id)) appViewModel.selectTab(workspace.id, id)
+                    },
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.Center,
                 )
@@ -414,12 +431,16 @@ fun WorkspaceRoute(
                     enabled = !sidebarShown,
                     list = {
                         SessionsSidebar(
-                            cards = cards,
+                            cards = listCards,
                             collapsedGroups = skiffState.collapsed,
-                            actions = cardActions,
+                            actions = listActions,
                             addOptions = addOptions,
                             onSelect = { id ->
-                                if (id == workspace.activeTabId) sessions.close() else appViewModel.selectTab(workspace.id, id)
+                                when {
+                                    openBrowserCard(context, serverId, id) -> Unit
+                                    id == workspace.activeTabId -> sessions.close()
+                                    else -> appViewModel.selectTab(workspace.id, id)
+                                }
                             },
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.Center,
@@ -505,6 +526,10 @@ fun WorkspaceRoute(
                 ) {
                     floatingTerminal(floatingTab, terminals[floatingTab.id], settings)
                 }
+            }
+            val browserPage = floatedBrowser.value
+            if (windows && browserPage != null) {
+                FloatingBrowser(serverId, browserPage, container, onClose = { floatedBrowser.value = null })
             }
             if (!gridVisible && !listOnly && needsOverlayTabsButton(selectedTab, terminals, navigator)) {
                 Box(

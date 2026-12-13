@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -33,6 +34,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mrndtvndv.term.AppContainer
 import com.mrndtvndv.term.AppViewModel
 import com.mrndtvndv.term.SessionWindow
+import com.mrndtvndv.term.ui.browser.FloatingBrowser
+import com.mrndtvndv.term.ui.browser.rememberFloatedBrowserTab
 import com.mrndtvndv.term.clipboard.UploadController
 import com.mrndtvndv.term.navigation.LocalAnimationsEnabled
 import com.mrndtvndv.term.server.TerminalEntry
@@ -137,6 +140,11 @@ fun SessionWindowScreen(
     val floatingEnded = floatingTab?.let { terminals[it.id]?.running == false } == true
     LaunchedEffect(floatingEnded) { if (floatingEnded) floatedTab = null }
     val serverList by appViewModel.serverListState.collectAsStateWithLifecycle()
+    // the tabs of the server's browser, in the list after the sessions
+    val browserPages by container.browserTabs.pages(serverId).collectAsStateWithLifecycle()
+    val browserScope = rememberCoroutineScope()
+    // the tab an agent navigates floats over the terminal, as a session it types into does; or one floated from the list
+    val floatedBrowser = rememberFloatedBrowserTab(serverId, container)
     val singleServer = serverList.servers.count { !it.isLocal } == 1
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -249,20 +257,26 @@ fun SessionWindowScreen(
                                 onOpenSettings()
                             }
                         }
+                        val listActions = withBrowserCards(cardActions, context, serverId, connected.sshSession, browserScope) {
+                            floatedBrowser.value = it
+                            sessions.close()
+                        }
                         SessionsDrawer(
                             state = sessions,
                             enabled = true,
                             list = {
                                 SessionsSidebar(
-                                    cards = cards,
+                                    cards = cards + browserCards(browserPages),
                                     collapsedGroups = skiffState.collapsed,
-                                    actions = cardActions,
+                                    actions = listActions,
                                     addOptions = TabAddOptions(
                                         canAddSftp = connected.sftpClient != null,
                                         canAddGit = connected.sshSession != null,
                                         sessionsOnly = true,
                                     ),
-                                    onSelect = cardActions::onSelectTab,
+                                    onSelect = { id ->
+                                        if (openBrowserCard(context, serverId, id)) sessions.close() else cardActions.onSelectTab(id)
+                                    },
                                     modifier = Modifier.fillMaxSize(),
                                     verticalArrangement = Arrangement.Center,
                                 )
@@ -307,6 +321,10 @@ fun SessionWindowScreen(
                                     settings, appearance, paneCallbacks,
                                 )
                             }
+                        }
+                        val browserPage = floatedBrowser.value
+                        if (browserPage != null) {
+                            FloatingBrowser(serverId, browserPage, container, onClose = { floatedBrowser.value = null })
                         }
                     } else {
                         WorkspaceLoading()

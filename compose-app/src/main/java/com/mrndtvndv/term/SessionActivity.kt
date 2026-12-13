@@ -114,7 +114,7 @@ class SessionActivity : TerminalWindowActivity() {
 }
 
 /** Brings the main window's task to the front, without a new main window on top of it. */
-private fun mainWindow(context: Context): Intent =
+internal fun mainWindow(context: Context): Intent =
     Intent(context, MainActivity::class.java)
         .setAction(Intent.ACTION_MAIN)
         .addCategory(Intent.CATEGORY_LAUNCHER)

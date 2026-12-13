@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Row
@@ -218,7 +219,17 @@ private fun SessionRow(card: TabCard, reorder: SessionListReorder, actions: Tabs
                 )
             },
     ) {
-        SessionLine(mark = { card.status?.let { StatusMark(it) } }, text = card.title, color = palette.text)
+        SessionLine(
+            mark = {
+                if (card.kind == TabKind.Browser) {
+                    Icon(Icons.Default.Language, contentDescription = null, tint = palette.unknown, modifier = Modifier.size(14.dp))
+                } else {
+                    card.status?.let { StatusMark(it) }
+                }
+            },
+            text = card.title,
+            color = palette.text,
+        )
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             if (card.kind == TabKind.Terminal && !card.remote) {
                 DropdownMenuItem(text = { Text("Rename") }, onClick = {
@@ -226,7 +237,7 @@ private fun SessionRow(card: TabCard, reorder: SessionListReorder, actions: Tabs
                     actions.onRenameTab(card.id)
                 })
             }
-            if (card.kind == TabKind.Terminal) {
+            if (card.kind == TabKind.Terminal || card.kind == TabKind.Browser) {
                 DropdownMenuItem(text = { Text("Float") }, onClick = {
                     menuOpen = false
                     actions.onFloatTab(card.id)

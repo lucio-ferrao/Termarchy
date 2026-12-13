@@ -55,6 +55,17 @@
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation" />
 
+        <!-- A tab of the server's browser in a window of its own, as a session has: one task per tab, by its address. -->
+        <activity
+            android:name="com.mrndtvndv.term.BrowserActivity"
+            android:exported="false"
+            android:documentLaunchMode="intoExisting"
+            android:autoRemoveFromRecents="true"
+            android:taskAffinity="${applicationId}.browser"
+            android:enableOnBackInvokedCallback="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation" />
+
         <!-- Port forwards asked by the Keyarchy keyboard; the service checks the caller's package itself. -->
         <service
             android:name="com.mrndtvndv.term.service.PortForwardService"

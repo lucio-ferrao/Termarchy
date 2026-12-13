@@ -41,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.filled.Commit
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -103,7 +104,7 @@ import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
 import com.mrndtvndv.term.ui.topBars
 
-enum class TabKind { Terminal, Sftp, Git, Viewer }
+enum class TabKind { Terminal, Sftp, Git, Viewer, Browser }
 
 data class TabCard(
     val id: String,
@@ -712,6 +713,7 @@ private fun TabIcon(kind: TabKind, title: String, tint: Color, modifier: Modifie
             TabKind.Sftp -> Icons.Default.Folder
             TabKind.Git -> Icons.Default.Commit
             TabKind.Viewer -> Icons.AutoMirrored.Filled.Article
+            TabKind.Browser -> Icons.Default.Language
         }
         Icon(icon, contentDescription = null, tint = tint, modifier = modifier)
     }

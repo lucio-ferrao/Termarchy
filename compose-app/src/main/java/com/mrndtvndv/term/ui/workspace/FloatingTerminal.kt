@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,7 +53,13 @@ import kotlin.math.roundToInt
  * and selection).
  */
 @Composable
-fun FloatingTerminal(title: String, asking: Boolean, onClose: () -> Unit, terminal: @Composable () -> Unit) {
+fun FloatingTerminal(
+    title: String,
+    asking: Boolean,
+    onClose: () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
+    terminal: @Composable () -> Unit,
+) {
     // within the screen less its bars and the keyboard, whose insets the terminal inside then leaves alone
     BoxWithConstraints(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         val density = LocalDensity.current
@@ -88,6 +95,7 @@ fun FloatingTerminal(title: String, asking: Boolean, onClose: () -> Unit, termin
                     height = (height.coerceIn(minSize, maxHeight) + drag.y).coerceIn(minSize, maxHeight - y)
                 }
             },
+            actions = actions,
             terminal = terminal,
         )
     }
@@ -95,8 +103,8 @@ fun FloatingTerminal(title: String, asking: Boolean, onClose: () -> Unit, termin
 
 /**
  * How a floating terminal looks, wherever it floats (over the terminal in the app, or over other apps in an
- * [OverlayTerminal]): a title with the session's name and a close button, the terminal, and a resize mark in the
- * bottom right corner. [titleModifier] and [cornerModifier] take the drags that move and resize it.
+ * [OverlayTerminal]): a title with the session's name, any [actions], and a close button, the terminal, and a resize
+ * mark in the bottom right corner. [titleModifier] and [cornerModifier] take the drags that move and resize it.
  */
 @Composable
 fun FloatingTerminalFrame(
@@ -106,6 +114,7 @@ fun FloatingTerminalFrame(
     modifier: Modifier = Modifier,
     titleModifier: Modifier = Modifier,
     cornerModifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {},
     terminal: @Composable () -> Unit,
 ) {
     val shape = RectangleShape
@@ -132,6 +141,7 @@ fun FloatingTerminalFrame(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            actions()
             Icon(
                 Icons.Filled.Close,
                 contentDescription = "Close",
