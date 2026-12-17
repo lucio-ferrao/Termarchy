@@ -12,13 +12,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 
 sealed interface WorkspaceDialogs {
     data class NewWorkspace(val defaultRoot: String) : WorkspaceDialogs
     data class RenameWorkspace(val workspaceId: String, val name: String) : WorkspaceDialogs
     data class RenameTerminal(val tabId: String, val name: String?) : WorkspaceDialogs
     data class DeleteWorkspace(val workspaceId: String, val name: String, val bound: Boolean = false) : WorkspaceDialogs
-    data object NewSkiffSession : WorkspaceDialogs
+    /** [suggested] is a name no session has yet. */
+    data class NewSkiffSession(val suggested: String) : WorkspaceDialogs
     /** [name] is the zmx name, [title] the one shown. */
     data class SkiffSession(val name: String, val title: String, val space: String?) : WorkspaceDialogs
 }
@@ -31,7 +34,7 @@ interface WorkspaceDialogActions {
     fun renameWorkspace(workspaceId: String, name: String)
     fun renameTerminal(tabId: String, name: String?)
     fun deleteWorkspace(workspaceId: String)
-    fun newSkiffSession(title: String)
+    fun newSkiffSession(title: String, space: String?)
     fun updateSkiffSession(name: String, title: String, space: String?)
     fun endSkiffSession(name: String)
 }
@@ -62,7 +65,8 @@ fun WorkspaceDialogHost(dialog: WorkspaceDialogs?, actions: WorkspaceDialogActio
             onDismiss = actions::dismiss,
             onConfirm = { name -> actions.renameTerminal(dialog.tabId, name) },
         )
-        WorkspaceDialogs.NewSkiffSession -> NewSkiffSessionDialog(
+        is WorkspaceDialogs.NewSkiffSession -> NewSkiffSessionDialog(
+            suggested = dialog.suggested,
             onDismiss = actions::dismiss,
             onConfirm = actions::newSkiffSession,
         )
@@ -163,18 +167,31 @@ private fun TerminalNameDialog(
     )
 }
 
-/** A new skiff session: just its name, which may be anything. */
+/** A new skiff session: its name, which may be anything and starts as [suggested], and its space. */
 @Composable
-private fun NewSkiffSessionDialog(onDismiss: () -> Unit, onConfirm: (title: String) -> Unit) {
-    var title by remember { mutableStateOf("") }
+private fun NewSkiffSessionDialog(suggested: String, onDismiss: () -> Unit, onConfirm: (title: String, space: String?) -> Unit) {
+    var title by remember { mutableStateOf(TextFieldValue(suggested, TextRange(0, suggested.length))) }
+    var space by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("New session") },
         text = {
-            OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Name") }, singleLine = true)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Name") }, singleLine = true)
+                OutlinedTextField(
+                    value = space,
+                    onValueChange = { space = it },
+                    label = { Text("Space") },
+                    placeholder = { Text("None") },
+                    singleLine = true,
+                )
+            }
         },
         confirmButton = {
-            TextButton(enabled = title.isNotBlank(), onClick = { onConfirm(title.trim()) }) { Text("Open") }
+            TextButton(
+                enabled = title.text.isNotBlank(),
+                onClick = { onConfirm(title.text.trim(), space.trim().ifEmpty { null }) },
+            ) { Text("Open") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

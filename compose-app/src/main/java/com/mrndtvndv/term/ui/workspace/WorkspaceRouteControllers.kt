@@ -2,6 +2,7 @@ package com.mrndtvndv.term.ui.workspace
 
 import com.mrndtvndv.term.AppViewModel
 import com.mrndtvndv.term.skiff.shownName
+import com.mrndtvndv.term.skiff.suggestedSkiffTitle
 import com.mrndtvndv.term.TabType
 import com.mrndtvndv.term.navigation.AppRoute
 import com.mrndtvndv.term.server.Server
@@ -41,10 +42,10 @@ internal class WorkspaceDialogController(
         appViewModel.deleteWorkspace(workspaceId)
     }
 
-    override fun newSkiffSession(title: String) {
+    override fun newSkiffSession(title: String, space: String?) {
         setDialog(null)
         setGridVisible(false)
-        appViewModel.newSkiffSession(workspaceId, title)
+        appViewModel.newSkiffSession(workspaceId, title, space)
     }
 
     override fun updateSkiffSession(name: String, title: String, space: String?) {
@@ -96,7 +97,7 @@ internal class WorkspaceGridController(
     override fun onNewTab(type: TabType) {
         // On a skiff server a new terminal is a new session, named first.
         if (type == TabType.Terminal && server.skiff != null) {
-            setDialog(WorkspaceDialogs.NewSkiffSession)
+            setDialog(WorkspaceDialogs.NewSkiffSession(suggestedSkiffTitle(server.skiff?.state?.value?.sessions.orEmpty())))
             return
         }
         appViewModel.addTab(workspace.id, type)

@@ -20,6 +20,12 @@ class SkiffClient(private val session: SshSession) {
     private val _state = MutableStateFlow(SkiffState())
     val state: StateFlow<SkiffState> = _state.asStateFlow()
 
+    /**
+     * Sessions asked for and not yet listed: they only start when their tab connects, so their tabs stay until then.
+     * Shared by the app's windows, which each sync the tabs.
+     */
+    val requested: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     @Volatile private var channel: SshStreamChannel? = null
     @Volatile private var closed = false
 

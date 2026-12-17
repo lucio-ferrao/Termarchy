@@ -15,3 +15,9 @@ fun skiffSessionId(title: String, taken: Set<String>): String {
     if (base !in taken) return base
     return generateSequence(2) { it + 1 }.map { "$base-$it" }.first { it !in taken }
 }
+
+/** A name for a new session that none of [sessions] has, as name or as shown name: "session", "session 2", … */
+fun suggestedSkiffTitle(sessions: List<SkiffSession>): String {
+    val used = sessions.flatMapTo(mutableSetOf()) { listOf(it.name.lowercase(), it.shownName.lowercase()) }
+    return generateSequence(1) { it + 1 }.map { if (it == 1) "session" else "session $it" }.first { it !in used }
+}

@@ -612,17 +612,19 @@ class AppViewModel(
     }
 
     /**
-     * Creates a skiff session called [title] and opens it; the session starts with its tab. Its zmx name comes from
+     * Creates a skiff session called [title] in [space] (none if null) and opens it; the session starts with its tab. Its zmx name comes from
      * the title and only identifies it.
      */
-    fun newSkiffSession(workspaceId: String, title: String) {
+    fun newSkiffSession(workspaceId: String, title: String, space: String?) {
         val workspace = workspaceOf(workspaceId) ?: return
         val skiff = getServer(workspace.serverId)?.skiff ?: return
         val taken = skiff.state.value.sessions.mapTo(mutableSetOf()) { it.name }
         val name = skiffSessionId(title, taken)
+        skiff.requested += name
         viewModelScope.launch {
             skiff.forget(name)
             if (title != name) skiff.rename(name, title)
+            if (space != null) skiff.move(name, space)
             openSkiffSession(workspaceId, name)
         }
     }
@@ -633,6 +635,8 @@ class AppViewModel(
      */
     fun syncSkiffTabs(workspaceId: String, sessions: List<String>) {
         val workspace = workspaceOf(workspaceId) ?: return
+        val requested = getServer(workspace.serverId)?.skiff?.requested ?: mutableSetOf()
+        requested.removeAll(sessions.toSet())
         val tabs = workspace.tabs.filterIsInstance<Tab.Terminal>().filter { it.skiffSession != null }
         val open = tabs.mapNotNullTo(mutableSetOf()) { it.skiffSession }
         sessions.filterNot { it in open }.forEach { name ->
@@ -642,7 +646,8 @@ class AppViewModel(
                 activate = false,
             )
         }
-        tabs.filter { it.skiffSession !in sessions }.forEach { removeTab(workspace, it) }
+        tabs.filter { it.skiffSession !in sessions && it.skiffSession !in requested }
+            .forEach { removeTab(workspace, it) }
         // every session connected at once, not when first shown; opens already under way are shared
         val server = getServer(workspace.serverId) ?: return
         val unconnected = workspaceOf(workspaceId)?.tabs.orEmpty().filterIsInstance<Tab.Terminal>().filter {
