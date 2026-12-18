@@ -1,6 +1,7 @@
 package com.mrndtvndv.term.ui.browser
 
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import android.util.Base64
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -199,6 +200,9 @@ internal class FollowedPage(private val pageId: String, private val scope: Corou
         }
         session = opened
         problem = null
+        lastImageAt = 0L
+        lastCapture = null
+        val capturing = scope.launch { captureWhileStill(opened, maxWidth) }
         try {
             opened.call("Page.enable")
             // a tab behind others is not painted: it comes to the front of the browser's window
@@ -220,6 +224,7 @@ internal class FollowedPage(private val pageId: String, private val scope: Corou
                         }
                         val data = params.string("data") ?: continue
                         val metadata = params["metadata"]?.jsonObject ?: continue
+                        lastImageAt = SystemClock.elapsedRealtime()
                         val image = withContext(Dispatchers.Default) { decode(data) } ?: continue
                         frame = PageFrame(
                             image,
@@ -245,9 +250,63 @@ internal class FollowedPage(private val pageId: String, private val scope: Corou
         } catch (error: Exception) {
             problem = error.message ?: "The browser connection failed"
         } finally {
+            capturing.cancel()
             session = null
             opened.close()
         }
+    }
+
+    /** When the last image came, from the screencast or a capture ([SystemClock.elapsedRealtime]). */
+    @Volatile
+    private var lastImageAt = 0L
+
+    /** The last capture's data, so that the same picture is not decoded again. */
+    private var lastCapture: String? = null
+
+    /**
+     * Captures the page whenever [STILL_MS] pass without an image: the screencast only sends what the browser paints,
+     * and a still page, or a browser on a locked computer with its screens off, paints nothing.
+     */
+    private suspend fun captureWhileStill(opened: CdpSession, maxWidth: Int) {
+        while (true) {
+            val waited = SystemClock.elapsedRealtime() - lastImageAt
+            if (waited < STILL_MS) {
+                delay(STILL_MS - waited)
+                continue
+            }
+            val started = SystemClock.elapsedRealtime()
+            runCatching { capture(opened, maxWidth, started) }
+            if (lastImageAt < started) lastImageAt = started
+        }
+    }
+
+    private suspend fun capture(opened: CdpSession, maxWidth: Int, started: Long) {
+        val viewport = opened.call("Page.getLayoutMetrics")["cssVisualViewport"]?.jsonObject ?: return
+        val width = viewport.number("clientWidth") ?: return
+        val height = viewport.number("clientHeight") ?: return
+        val ratio = opened.call("Runtime.evaluate", buildJsonObject {
+            put("expression", "devicePixelRatio")
+            put("returnByValue", true)
+        })["result"]?.jsonObject?.number("value") ?: 1.0
+        // the clip's scale counts the page's device pixels: 1 is the picture the computer's screen shows
+        val scale = (maxWidth / (width * ratio)).coerceAtMost(1.0)
+        val data = opened.call("Page.captureScreenshot", buildJsonObject {
+            put("format", "jpeg")
+            put("quality", JPEG_QUALITY)
+            put("clip", buildJsonObject {
+                put("x", viewport.number("pageX") ?: 0.0)
+                put("y", viewport.number("pageY") ?: 0.0)
+                put("width", width)
+                put("height", height)
+                put("scale", scale)
+            })
+        }).string("data") ?: return
+        // a screencast frame that came meanwhile is newer
+        if (lastImageAt > started || data == lastCapture) return
+        lastCapture = data
+        val image = withContext(Dispatchers.Default) { decode(data) } ?: return
+        if (lastImageAt > started) return
+        frame = PageFrame(image, width.toFloat(), height.toFloat())
     }
 
     private fun decode(base64: String): ImageBitmap? {
@@ -275,7 +334,7 @@ internal fun rememberFollowedPage(serverId: String, pageId: String, container: A
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val started = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
     val page = remember(pageId) { FollowedPage(pageId, scope) }
-    val maxWidth = remember { context.resources.displayMetrics.widthPixels * 2 }
+    val maxWidth = remember { context.resources.displayMetrics.widthPixels }
     LaunchedEffect(page, ssh, started) {
         val connection = ssh
         if (!started) return@LaunchedEffect
@@ -535,6 +594,9 @@ private const val SERVER_CHECK_MS = 1_000L
 private const val RETRY_MS = 3_000L
 
 private const val JPEG_QUALITY = 60
+
+/** How long the page may go without an image before it is captured. */
+private const val STILL_MS = 500L
 private const val MAX_ZOOM = 5f
 private const val KEY_BACKSPACE = 8
 private const val KEY_ENTER = 13
