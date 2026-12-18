@@ -37,16 +37,26 @@ class PortForwards(private val serverId: String, private val session: SshSession
     val active: StateFlow<List<PortForward>> = _active.asStateFlow()
 
     /**
-     * Opens [forward] and returns once it listens. Throws when the port is taken on the listening side, or the server
-     * refuses. A forward on the same side and port must be cancelled first.
+     * Opens [forward] and returns it once it listens. Throws when the port is taken on the listening side, or the
+     * server refuses. A forward on the same side and port must be cancelled first.
+     *
+     * Um encaminhamento local na porta 0 escuta numa porta livre escolhida pelo telemóvel; o devolvido traz essa porta.
      */
-    suspend fun open(forward: PortForward) {
-        val key = forward.direction to forward.port
-        check(synchronized(jobs) { key !in jobs }) { "${forward.label} is already forwarded; cancel it first" }
-        val job = when (forward.direction) {
-            ForwardDirection.LOCAL -> openLocal(forward)
-            ForwardDirection.REMOTE -> openRemote(forward)
+    suspend fun open(forward: PortForward): PortForward {
+        require(forward.port != 0 || forward.direction == ForwardDirection.LOCAL) { "A remote forward needs a port" }
+        check(forward.port == 0 || synchronized(jobs) { (forward.direction to forward.port) !in jobs }) {
+            "${forward.label} is already forwarded; cancel it first"
         }
+        val (opened, job) = when (forward.direction) {
+            ForwardDirection.LOCAL -> openLocal(forward)
+            ForwardDirection.REMOTE -> forward to openRemote(forward)
+        }
+        publishOpened(opened, job)
+        return opened
+    }
+
+    private fun publishOpened(forward: PortForward, job: Job) {
+        val key = forward.direction to forward.port
         synchronized(jobs) { jobs[key] = job }
         _active.update { it + forward }
         publish()
@@ -73,7 +83,8 @@ class PortForwards(private val serverId: String, private val session: SshSession
 
     private fun publish() = ActivePortForwards.set(serverId, _active.value)
 
-    private suspend fun openLocal(forward: PortForward): Job {
+    /** O encaminhamento tal como escuta (com a porta verdadeira, se foi pedida a 0) e o trabalho que o serve. */
+    private suspend fun openLocal(forward: PortForward): Pair<PortForward, Job> {
         val listener = withContext(Dispatchers.IO) {
             try {
                 ServerSocket().apply {
@@ -84,7 +95,8 @@ class PortForwards(private val serverId: String, private val session: SshSession
                 throw IOException("Cannot listen on ${forward.bindHost}:${forward.port} on the phone: ${e.message}", e)
             }
         }
-        return scope.launch {
+        val opened = forward.copy(port = listener.localPort)
+        return opened to scope.launch {
             try {
                 while (isActive) {
                     val socket = try { listener.accept() } catch (_: IOException) { break }

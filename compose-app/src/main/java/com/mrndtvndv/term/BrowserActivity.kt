@@ -8,18 +8,33 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
+import androidx.activity.viewModels
 import androidx.activity.compose.setContent
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.mrndtvndv.term.ui.browser.BrowserWindowScreen
 
 /**
  * A tab of the server's browser in a window of its own, as a skiff session has one ([SessionActivity]): its page live,
  * touched and written in alongside the agent that drives it. In the recents with the page's title; Back goes to the
- * list in the main window, and the window stays; it closes when the tab does.
+ * list in the main window, and the window stays; a swipe to the right brings the sessions in from the left, as in a
+ * session's window. It closes when the tab does.
  */
 class BrowserActivity : ComponentActivity() {
 
     private val container by lazy { (application as TermApplication).container }
+
+    private val viewModel: AppViewModel by viewModels {
+        viewModelFactory {
+            initializer {
+                AppViewModel(
+                    container.sessionManager, container.sessionManager.notificationState, container.workspaceRepository,
+                    main = false,
+                )
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,7 +50,10 @@ class BrowserActivity : ComponentActivity() {
                 serverId = tab.serverId,
                 pageId = tab.pageId,
                 container = container,
+                appViewModel = viewModel,
                 onTitle = ::name,
+                onOpenList = { startActivity(mainWindow(this)) },
+                onOpenSettings = { startActivity(mainWindow(this).putExtra(MainActivity.EXTRA_SETTINGS, true)) },
                 onClosed = ::finishAndRemoveTask,
             )
         }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -221,8 +222,13 @@ private fun SessionRow(card: TabCard, reorder: SessionListReorder, actions: Tabs
     ) {
         SessionLine(
             mark = {
-                if (card.kind == TabKind.Browser) {
-                    Icon(Icons.Default.Language, contentDescription = null, tint = palette.unknown, modifier = Modifier.size(14.dp))
+                if (card.kind == TabKind.Browser || card.kind == TabKind.Desktop) {
+                    Icon(
+                        if (card.kind == TabKind.Browser) Icons.Default.Language else Icons.Default.DesktopWindows,
+                        contentDescription = null,
+                        tint = palette.unknown,
+                        modifier = Modifier.size(14.dp),
+                    )
                 } else {
                     card.status?.let { StatusMark(it) }
                 }

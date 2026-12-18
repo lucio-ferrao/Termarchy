@@ -378,7 +378,7 @@ fun WorkspaceRoute(
     // the tabs of the server's browser, in the sessions list after them, each opening a window of its own
     val browserPages by (if (windows) container.browserTabs.pages(serverId) else flowOf(null))
         .collectAsStateWithLifecycle(initialValue = null)
-    val listCards = cards + browserCards(browserPages)
+    val listCards = desktopCards(server.config) + cards + browserCards(browserPages)
     val browserScope = rememberCoroutineScope()
     // the tab an agent navigates floats over the terminal, as a session it types into does; or one floated from the list
     val floatedBrowser = rememberFloatedBrowserTab(serverId, container)

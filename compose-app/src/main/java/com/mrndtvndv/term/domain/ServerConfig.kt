@@ -30,9 +30,15 @@ data class ServerConfig(
     val herdrFocusBridgeEnabled: Boolean = false,
     /** Lists the server's skiff sessions with their agents' state, and opens each in its own tab. */
     val skiffEnabled: Boolean = false,
+    /**
+     * O comando do "Ecrã do PC" (o ambiente de trabalho do servidor por RDP): no servidor, liga (`<comando> start`, que escreve uma linha JSON) e desliga (`<comando> stop`) o
+     * servidor RDP. Ver docs/fork/ecra-do-pc.md.
+     */
+    val remoteDesktopCommand: String = DEFAULT_REMOTE_DESKTOP_COMMAND,
 ) {
     companion object {
         const val DEFAULT_IMAGE_PASTE_MAX_FILES = 20
+        const val DEFAULT_REMOTE_DESKTOP_COMMAND = "krdp-pedido"
     }
 
     val isImagePasteActive: Boolean

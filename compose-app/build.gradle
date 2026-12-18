@@ -403,3 +403,39 @@ tasks.matching { it.name.startsWith('merge') && it.name.endsWith('Assets') }.con
     dependsOn prepareFocusBridge
 }
 
+
+// ── Cliente RDP do "Ecrã do PC" ─────────────────────────────────────
+// libtermarchy-rdp.so: o núcleo do FreeRDP 3 e o OpenSSL, estáticos, com a ponte JNI de src/main/rdp. Só para
+// arm64-v8a, e só no sabor arm64: o universal fica sem o "Ecrã do PC". As fontes e as compilações intermédias ficam em
+// build/freerdp-android na raiz (ou em FREERDP_WORK_DIR), que um clean não apaga; a primeira compilação descarrega o
+// FreeRDP e o OpenSSL e demora alguns minutos. Precisa de cmake, ninja, perl e make. Ver docs/fork/ecra-do-pc.md.
+
+def rdpSourceDir = file("src/main/rdp")
+def rdpJniDir = file("${buildDir}/generated/rdpJniLibs")
+// os avisos das licenças do FreeRDP e do OpenSSL, no APK em assets/licenses/rdp
+def rdpAssetsDir = file("${buildDir}/generated/rdpAssets")
+
+def buildRdp = tasks.register('buildTermarchyRdp', Exec) {
+    description = 'Builds libtermarchy-rdp.so (FreeRDP core and OpenSSL, static) for arm64-v8a'
+    group = 'build'
+
+    inputs.dir(rdpSourceDir)
+    outputs.dir(rdpJniDir)
+    outputs.dir(rdpAssetsDir)
+
+    executable 'bash'
+    args "${rdpSourceDir}/build-freerdp.sh", 'arm64-v8a', "${rdpJniDir}/arm64-v8a", "${rdpAssetsDir}/licenses/rdp"
+
+    // o NDK da versão do projeto (ndkVersion), instalado no SDK
+    def ndkDirectory = androidComponents.sdkComponents.ndkDirectory
+    doFirst {
+        environment 'ANDROID_NDK_HOME', ndkDirectory.get().asFile.absolutePath
+    }
+}
+
+android.sourceSets.arm64.jniLibs.srcDir(rdpJniDir)
+android.sourceSets.arm64.assets.srcDir(rdpAssetsDir)
+
+tasks.matching { it.name ==~ /preArm64\w*Build/ }.configureEach {
+    dependsOn buildRdp
+}

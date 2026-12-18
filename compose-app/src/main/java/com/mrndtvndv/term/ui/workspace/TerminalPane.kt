@@ -276,7 +276,7 @@ private fun ShowKeyboardOnReturn(session: TerminalSession, imeController: Termin
 }
 
 /** A physical keyboard is attached and usable, as on a desktop with an external display. */
-private fun Configuration.hasPhysicalKeyboard(): Boolean =
+internal fun Configuration.hasPhysicalKeyboard(): Boolean =
     keyboard == Configuration.KEYBOARD_QWERTY && hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
 
 @Composable

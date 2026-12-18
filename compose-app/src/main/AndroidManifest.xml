@@ -66,6 +66,17 @@
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation" />
 
+        <!-- O "Ecrã do PC" de um servidor (RDP pelo SSH) numa janela sua: uma tarefa por servidor, pelo seu endereço. -->
+        <activity
+            android:name="com.mrndtvndv.term.RemoteDesktopActivity"
+            android:exported="false"
+            android:documentLaunchMode="intoExisting"
+            android:autoRemoveFromRecents="true"
+            android:taskAffinity="${applicationId}.desktop"
+            android:enableOnBackInvokedCallback="true"
+            android:windowSoftInputMode="stateHidden|adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation" />
+
         <!-- Port forwards asked by the Keyarchy keyboard; the service checks the caller's package itself. -->
         <service
             android:name="com.mrndtvndv.term.service.PortForwardService"

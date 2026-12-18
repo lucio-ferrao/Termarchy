@@ -1,6 +1,5 @@
 package com.mrndtvndv.term.ui.workspace
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -139,13 +138,10 @@ fun SessionWindowScreen(
     // its shell ended (exit): it closes
     val floatingEnded = floatingTab?.let { terminals[it.id]?.running == false } == true
     LaunchedEffect(floatingEnded) { if (floatingEnded) floatedTab = null }
-    val serverList by appViewModel.serverListState.collectAsStateWithLifecycle()
-    // the tabs of the server's browser, in the list after the sessions
-    val browserPages by container.browserTabs.pages(serverId).collectAsStateWithLifecycle()
+    // closing a browser tab outlives the list
     val browserScope = rememberCoroutineScope()
     // the tab an agent navigates floats over the terminal, as a session it types into does; or one floated from the list
     val floatedBrowser = rememberFloatedBrowserTab(serverId, container)
-    val singleServer = serverList.servers.count { !it.isLocal } == 1
 
     val lifecycleOwner = LocalLifecycleOwner.current
     val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
@@ -232,53 +228,25 @@ fun SessionWindowScreen(
                             setGridVisible = closeList,
                         )
                         WorkspaceDialogHost(dialog = dialog, actions = dialogActions)
-                        val cards = tabCards(workspace.tabs, terminals, tab.id, singleServer, skiffState)
-                        val gridActions = WorkspaceGridController(
-                            appViewModel = appViewModel,
-                            workspace = workspace,
-                            server = connected,
-                            setDialog = { dialog = it },
-                            setGridVisible = closeList,
-                        )
-                        val skiffActions = skiffGridActions(gridActions, cards, workspace, appViewModel, skiffState.collapsed)
-                        val cardActions = object : TabsGridActions by skiffActions {
-                            override fun onSelectTab(id: String) {
-                                sessions.close()
-                                if (id != tab.id) appViewModel.selectTab(workspace.id, id)
-                            }
-
-                            override fun onFloatTab(id: String) {
-                                floatedTab = id
-                                sessions.close()
-                            }
-
-                            override fun onOpenSettings() {
-                                sessions.close()
-                                onOpenSettings()
-                            }
-                        }
-                        val listActions = withBrowserCards(cardActions, context, serverId, connected.sshSession, browserScope) {
-                            floatedBrowser.value = it
-                            sessions.close()
-                        }
                         SessionsDrawer(
                             state = sessions,
                             enabled = true,
                             list = {
-                                SessionsSidebar(
-                                    cards = cards + browserCards(browserPages),
-                                    collapsedGroups = skiffState.collapsed,
-                                    actions = listActions,
-                                    addOptions = TabAddOptions(
-                                        canAddSftp = connected.sftpClient != null,
-                                        canAddGit = connected.sshSession != null,
-                                        sessionsOnly = true,
-                                    ),
-                                    onSelect = { id ->
-                                        if (openBrowserCard(context, serverId, id)) sessions.close() else cardActions.onSelectTab(id)
-                                    },
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.Center,
+                                WindowSessionsList(
+                                    serverId = serverId,
+                                    server = connected,
+                                    workspace = workspace,
+                                    terminals = terminals,
+                                    skiffState = skiffState,
+                                    appViewModel = appViewModel,
+                                    container = container,
+                                    sessions = sessions,
+                                    currentTabId = tab.id,
+                                    scope = browserScope,
+                                    setDialog = { dialog = it },
+                                    onFloatTab = { floatedTab = it },
+                                    onFloatBrowser = { floatedBrowser.value = it },
+                                    onOpenSettings = onOpenSettings,
                                 )
                             },
                         ) {

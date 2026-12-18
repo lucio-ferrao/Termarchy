@@ -25,6 +25,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
+import androidx.compose.material.icons.automirrored.filled.Article
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -80,6 +87,13 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import com.mrndtvndv.term.AppViewModel
+import com.mrndtvndv.term.browser.closeCdpPage
+import com.mrndtvndv.term.ui.workspace.BrowserSessionsDrawer
+import com.mrndtvndv.term.ui.workspace.SessionsDrawerState
+import com.mrndtvndv.term.ui.workspace.rememberSessionsDrawerState
+import kotlin.math.abs
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -102,13 +116,19 @@ fun BrowserWindowScreen(
     serverId: String,
     pageId: String,
     container: AppContainer,
+    appViewModel: AppViewModel,
     onTitle: (String) -> Unit,
+    onOpenList: () -> Unit,
+    onOpenSettings: () -> Unit,
     onClosed: () -> Unit,
 ) {
     val settings by container.preferences.settings.collectAsStateWithLifecycle()
     TermuxGhosttyTheme(theme = resolveAppTheme(settings.theme), amoledBlack = settings.amoledBlack) {
         Surface(modifier = Modifier.fillMaxSize()) {
-            BrowserPage(serverId, pageId, container, onTitle, onClosed)
+            val sessions = rememberSessionsDrawerState()
+            BrowserSessionsDrawer(serverId, appViewModel, container, sessions, onOpenList, onOpenSettings) {
+                BrowserPage(serverId, pageId, container, sessions, onTitle, onClosed)
+            }
         }
     }
 }
@@ -352,11 +372,11 @@ internal fun rememberFollowedPage(serverId: String, pageId: String, container: A
 
 /**
  * The page live, fitting the width: a tap clicks, one finger scrolls the page, two pinch and move the picture here
- * only. Its dialogs come up to be answered.
+ * only; with a [drawer], a drag that sets off to the right brings it in instead. Its dialogs come up to be answered.
  */
 @Suppress("LongMethod")
 @Composable
-internal fun BrowserPageView(page: FollowedPage, modifier: Modifier = Modifier) {
+internal fun BrowserPageView(page: FollowedPage, modifier: Modifier = Modifier, drawer: SessionsDrawerState? = null) {
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     var view by remember { mutableStateOf(IntSize.Zero) }
@@ -374,12 +394,16 @@ internal fun BrowserPageView(page: FollowedPage, modifier: Modifier = Modifier) 
         modifier = modifier
             .clipToBounds()
             .onSizeChanged { view = it }
-            .pointerInput(page) {
+            .pointerInput(page, drawer) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     var moved = false
                     var pinched = false
                     var last = down.position
+                    // the drawer moves this view: the finger is followed on the screen, where it is plus the drawer
+                    var drawing = false
+                    var lastScreenX = down.position.x + (drawer?.offset ?: 0f)
+                    val velocity = VelocityTracker()
                     while (true) {
                         val event = awaitPointerEvent()
                         val pressed = event.changes.filter { it.pressed }
@@ -400,8 +424,16 @@ internal fun BrowserPageView(page: FollowedPage, modifier: Modifier = Modifier) 
                         val finger = pressed.first()
                         if (!moved && (finger.position - down.position).getDistance() > viewConfiguration.touchSlop) {
                             moved = true
+                            val start = finger.position - down.position
+                            drawing = drawer != null && start.x > 0f && abs(start.x) > abs(start.y)
                         }
-                        if (moved && frame != null) {
+                        if (drawing && drawer != null) {
+                            val screenX = finger.position.x + drawer.offset
+                            drawer.dragBy(screenX - lastScreenX)
+                            lastScreenX = screenX
+                            velocity.addPosition(finger.uptimeMillis, Offset(screenX, finger.position.y))
+                            finger.consume()
+                        } else if (moved && frame != null) {
                             val at = pagePoint(finger.position, frame)
                             val delta = (finger.position - last) / scale(frame)
                             page.post("Input.dispatchMouseEvent", buildJsonObject {
@@ -414,6 +446,10 @@ internal fun BrowserPageView(page: FollowedPage, modifier: Modifier = Modifier) 
                             finger.consume()
                         }
                         last = finger.position
+                    }
+                    if (drawing) {
+                        drawer?.settle(velocity.calculateVelocity().x)
+                        return@awaitEachGesture
                     }
                     val frame = page.frame
                     if (!moved && !pinched && frame != null) {
@@ -520,6 +556,7 @@ private fun BrowserPage(
     serverId: String,
     pageId: String,
     container: AppContainer,
+    sessions: SessionsDrawerState,
     onTitle: (String) -> Unit,
     onClosed: () -> Unit,
 ) {
@@ -532,6 +569,9 @@ private fun BrowserPage(
     val title = listed?.title?.ifBlank { listed.url } ?: "Browser"
     LaunchedEffect(title) { onTitle(title) }
     val page = rememberFollowedPage(serverId, pageId, container)
+    var asText by rememberSaveable { mutableStateOf(false) }
+    // the field writing into the page: a field of the page tapped in the text brings it up
+    val typing = remember { FocusRequester() }
 
     Column(modifier = Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
         var address by remember(page.url) { mutableStateOf(page.url) }
@@ -557,8 +597,40 @@ private fun BrowserPage(
             IconButton(onClick = { page.post("Page.reload") }) {
                 Icon(Icons.Default.Refresh, contentDescription = "Reload")
             }
+            IconButton(onClick = { asText = !asText }) {
+                if (asText) {
+                    Icon(Icons.Default.Image, contentDescription = "Show the page")
+                } else {
+                    Icon(Icons.AutoMirrored.Filled.Article, contentDescription = "Show the page as text")
+                }
+            }
+            val scope = rememberCoroutineScope()
+            IconButton(onClick = {
+                val ssh = container.sessionManager.coordinator.getServer(serverId)?.sshSession ?: return@IconButton
+                scope.launch(Dispatchers.IO) {
+                    runCatching { closeCdpPage(ssh, pageId) }.onSuccess { withContext(Dispatchers.Main) { onClosed() } }
+                }
+            }) {
+                Icon(Icons.Default.Close, contentDescription = "Close tab")
+            }
         }
-        BrowserPageView(page, Modifier.weight(1f).fillMaxWidth())
+        if (asText) {
+            // a swipe to the right brings the sessions in here too; the list scrolls up and down
+            PageTextView(
+                page,
+                onTypeInto = { runCatching { typing.requestFocus() } },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .draggable(
+                        state = rememberDraggableState { sessions.dragBy(it) },
+                        orientation = Orientation.Horizontal,
+                        onDragStopped = { velocity -> sessions.settle(velocity) },
+                    ),
+            )
+        } else {
+            BrowserPageView(page, Modifier.weight(1f).fillMaxWidth(), drawer = sessions)
+        }
         var typed by remember { mutableStateOf("") }
         val sendTyped = {
             page.type(typed)
@@ -568,7 +640,7 @@ private fun BrowserPage(
             OutlinedTextField(
                 value = typed,
                 onValueChange = { typed = it },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).focusRequester(typing),
                 singleLine = true,
                 placeholder = { Text("Type into the page") },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),

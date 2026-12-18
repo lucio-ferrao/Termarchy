@@ -43,6 +43,9 @@ fun AddServerScreen(
     var herdrEnabled by remember(initialConfig) { mutableStateOf(initialConfig?.herdrEnabled ?: false) }
     var herdrSocketPath by remember(initialConfig) { mutableStateOf(initialConfig?.herdrSocketPath.orEmpty()) }
     var skiffEnabled by remember(initialConfig) { mutableStateOf(initialConfig?.skiffEnabled ?: false) }
+    var remoteDesktopCommand by remember(initialConfig) {
+        mutableStateOf(initialConfig?.remoteDesktopCommand ?: ServerConfig.DEFAULT_REMOTE_DESKTOP_COMMAND)
+    }
     val socketPathValid = herdrSocketPath.isBlank() || herdrSocketPath.trim().startsWith("/")
     val imagePasteState = rememberImagePasteSettingsState(initialConfig)
 
@@ -128,6 +131,11 @@ fun AddServerScreen(
                     "own tab. Needs skiff and its watch socket enabled there.",
             )
 
+            RemoteDesktopCommandField(
+                command = remoteDesktopCommand,
+                onCommandChange = { remoteDesktopCommand = it },
+            )
+
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
             ImagePasteSettingsSection(
@@ -153,6 +161,8 @@ fun AddServerScreen(
                             // value.
                             herdrFocusBridgeEnabled = initialConfig?.herdrFocusBridgeEnabled ?: false,
                             skiffEnabled = skiffEnabled,
+                            remoteDesktopCommand = remoteDesktopCommand.trim()
+                                .ifEmpty { ServerConfig.DEFAULT_REMOTE_DESKTOP_COMMAND },
                             imagePasteEnabled = imagePasteState.isPasteActive,
                             imagePasteDirectory = imagePasteState.trimmedDirectory,
                             imagePasteAutoCleanup = imagePasteState.autoCleanup,
@@ -321,3 +331,21 @@ private fun FocusBridgeSection(controls: FocusBridgeControls) {
 }
 
 private fun parsePort(text: String): Int = text.toIntOrNull() ?: 22
+
+/**
+ * Definição avançada do "Ecrã do PC": o comando que, no servidor, liga (`start`) e desliga (`stop`) o servidor RDP.
+ * Corre por SSH, com o PATH de um shell de login; vazio volta ao de omissão.
+ */
+@Composable
+private fun RemoteDesktopCommandField(command: String, onCommandChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = command,
+        onValueChange = onCommandChange,
+        label = { Text("PC screen: RDP server command") },
+        placeholder = { Text(ServerConfig.DEFAULT_REMOTE_DESKTOP_COMMAND) },
+        supportingText = { Text("Run with start and stop over SSH to open the desktop over RDP") },
+        singleLine = true,
+        textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}

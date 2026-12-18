@@ -456,6 +456,7 @@ private fun KeyboardRow(
     tabsButton: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
     pillModifier: Modifier = Modifier,
+    background: Color = KeyboardRowColors.background,
     keys: @Composable RowScope.() -> Unit,
     hostActions: @Composable RowScope.() -> Unit,
 ) {
@@ -473,7 +474,7 @@ private fun KeyboardRow(
                 modifier = modifier
                     .fillMaxWidth()
                     .then(pillModifier)
-                    .background(KeyboardRowColors.background)
+                    .background(background)
                     .height(BarHeight)
                     .padding(start = HomeButtonStart, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -593,6 +594,7 @@ fun KeyBar(
     onStopForward: (PortForward) -> Unit = {},
     modifier: Modifier = Modifier,
     pillModifier: Modifier = Modifier,
+    background: Color = KeyboardRowColors.background,
 ) {
     val dispatch: (KeyBarAction) -> Unit = { action ->
         when (action) {
@@ -613,6 +615,7 @@ fun KeyBar(
             KeyboardRow(
                 tabsButton = tabsButton,
                 pillModifier = pillModifier,
+                background = background,
                 keys = {
                     layout.items
                         .filter { item -> item.tap !is KeyBarAction.Host || hostAvailable }

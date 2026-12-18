@@ -6,6 +6,7 @@ import com.mrndtvndv.term.browser.BrowserTabs
 import com.mrndtvndv.term.display.DisplayWindows
 import com.mrndtvndv.term.data.prefs.AppPreferences
 import com.mrndtvndv.term.data.prefs.CustomFontStore
+import com.mrndtvndv.term.rdp.RemoteDesktops
 import com.mrndtvndv.term.server.AppSessionManager
 import com.mrndtvndv.term.workspace.WorkspaceRepository
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +33,9 @@ class AppContainer(context: Context) {
 
     val displayWindows = DisplayWindows(appContext, sessionManager.coordinator)
     val browserTabs = BrowserTabs(sessionManager.coordinator)
+
+    /** O "Ecrã do PC" de cada servidor, enquanto aberto. */
+    val remoteDesktops = RemoteDesktops(sessionManager.coordinator, appContext.filesDir)
 
     val sessionWindows = SessionWindows()
 

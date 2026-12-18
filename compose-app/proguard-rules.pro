@@ -25,3 +25,14 @@
     public void onNativeSshOutput(byte[]);
     public void onNativeSshClosed();
 }
+
+# O cliente RDP nativo (libtermarchy-rdp) chama estes métodos pelo nome, através do JNI.
+-keep interface com.mrndtvndv.term.rdp.RdpCallbacks { *; }
+-keep class * implements com.mrndtvndv.term.rdp.RdpCallbacks {
+    public void onConnected();
+    public android.graphics.Bitmap onResize(int, int);
+    public void onFrame(int, int, int, int);
+    public void onPointer(int[], int, int, int, int);
+    public void onPointerDefault();
+    public void onPointerPosition(int, int);
+}

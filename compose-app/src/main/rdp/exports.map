@@ -1,0 +1,7 @@
+{
+    global:
+        JNI_OnLoad;
+        Java_com_mrndtvndv_term_rdp_RdpNative_*;
+    local:
+        *;
+};

@@ -50,3 +50,9 @@ fun skiffCommand(vararg args: String): String =
 fun herdrFullUiCommand(controlSocketPath: String): String = loginScript(
     "HERDR_SOCKET_PATH=${shellQuote(controlSocketPath)}; export HERDR_SOCKET_PATH; exec herdr",
 )
+
+/**
+ * O comando do servidor RDP do "Ecrã do PC" ([com.mrndtvndv.term.domain.ServerConfig.remoteDesktopCommand]) com
+ * [action] (`start` ou `stop`), com o PATH de um shell de login: é muitas vezes um script em ~/.local/bin.
+ */
+fun remoteDesktopCommand(command: String, action: String): String = loginScript("$command ${shellQuote(action)}")
