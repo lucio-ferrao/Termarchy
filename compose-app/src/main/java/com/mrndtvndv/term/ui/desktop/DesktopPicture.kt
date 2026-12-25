@@ -10,7 +10,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +43,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -59,13 +63,31 @@ private val WHEEL_STEP_DISTANCE = 32.dp
 
 /**
  * Onde está a imagem: [zoom] sobre o tamanho em que cabe toda na vista, com o canto superior esquerdo em [origin]
- * (píxeis da vista). Mantém-se dentro da vista: menor do que ela fica ao centro, maior não deixa margens.
+ * (píxeis da vista). Pode sair da parte visível da vista até meio dela, para que os limites do ambiente de trabalho
+ * se possam ver (e aproximar) no meio do ecrã. A parte visível é a vista sem os [obscured] píxeis de baixo, que o
+ * teclado do ecrã tapa.
  */
 private class PictureFrame {
     var zoom by mutableFloatStateOf(1f)
     var origin by mutableStateOf(Offset.Zero)
     var view by mutableStateOf(IntSize.Zero)
     var desktop by mutableStateOf(IntSize.Zero)
+    var obscured by mutableFloatStateOf(0f)
+        private set
+
+    /** A altura da vista que não está tapada. */
+    private val visibleHeight: Float get() = (view.height - obscured).coerceAtLeast(0f)
+
+    /**
+     * O teclado tapa agora [bottom] píxeis: a imagem sobe (ou desce) metade do que a parte visível encolheu (ou
+     * cresceu), para o que estava no meio dela continuar no meio.
+     */
+    fun obscure(bottom: Float) {
+        if (bottom == obscured) return
+        origin -= Offset(0f, (bottom - obscured) / 2)
+        obscured = bottom
+        clamp()
+    }
 
     val scale: Float
         get() = if (desktop.width == 0 || desktop.height == 0 || view.width == 0) {
@@ -114,12 +136,13 @@ private class PictureFrame {
         clamp()
     }
 
+    /** Cada limite da imagem chega, no máximo, ao meio da parte visível. */
     fun clamp() {
         val width = desktop.width * scale
         val height = desktop.height * scale
-        val x = if (width <= view.width) (view.width - width) / 2 else origin.x.coerceIn(view.width - width, 0f)
-        val y = if (height <= view.height) (view.height - height) / 2 else origin.y.coerceIn(view.height - height, 0f)
-        origin = Offset(x, y)
+        val middleX = view.width / 2f
+        val middleY = visibleHeight / 2
+        origin = Offset(origin.x.coerceIn(middleX - width, middleX), origin.y.coerceIn(middleY - height, middleY))
     }
 }
 
@@ -153,6 +176,9 @@ internal fun DesktopPicture(
     val noIcon = remember(context) {
         PointerIcon(android.view.PointerIcon.getSystemIcon(context, android.view.PointerIcon.TYPE_NULL))
     }
+    // o teclado do ecrã tapa o fundo da vista, que ocupa a janela toda (por baixo das barras do sistema)
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current).toFloat()
+    LaunchedEffect(imeBottom) { frame.obscure(imeBottom) }
     image?.let { current ->
         val size = IntSize(current.width, current.height)
         if (frame.desktop != size) {
