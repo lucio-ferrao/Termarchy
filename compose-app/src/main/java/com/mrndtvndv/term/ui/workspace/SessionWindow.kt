@@ -140,8 +140,8 @@ fun SessionWindowScreen(
     LaunchedEffect(floatingEnded) { if (floatingEnded) floatedTab = null }
     // closing a browser tab outlives the list
     val browserScope = rememberCoroutineScope()
-    // the tab an agent navigates floats over the terminal, as a session it types into does; or one floated from the list
-    val floatedBrowser = rememberFloatedBrowserTab(serverId, container)
+    // the browser tab floated from the list
+    val floatedBrowser = rememberFloatedBrowserTab(serverId)
 
     val lifecycleOwner = LocalLifecycleOwner.current
     val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()

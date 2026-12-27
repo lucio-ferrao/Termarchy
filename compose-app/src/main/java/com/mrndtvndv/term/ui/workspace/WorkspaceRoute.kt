@@ -230,24 +230,11 @@ fun WorkspaceRoute(
         delay(FOCUS_SETTLE_MS)
         container.displayWindows.worked(serverId, focusedSession)
     }
-    // A terminal floats over the one on screen until closed: chosen from its card's menu, a skiff session an agent
-    // just typed into (its "shown" time, recent and newer than the last one seen) or one reading a password.
+    // A terminal floats over the one on screen until closed, only when chosen (from its card's menu or the list):
+    // never by itself, for a session an agent types into or one reading a password.
     var floatedTab by rememberSaveable(workspaceId) { mutableStateOf<String?>(null) }
     val skiffTabs = workspace.tabs.filterIsInstance<Tab.Terminal>().filter { it.skiffSession != null }
     val askingTab = skiffTabs.firstOrNull { skiffSessions[it.skiffSession]?.input == "password" }
-    LaunchedEffect(askingTab?.id) {
-        if (askingTab != null && askingTab.id != onScreenTabId && !inWindow(askingTab)) floatedTab = askingTab.id
-    }
-    val lastShown = remember { mutableMapOf<String, Long>() }
-    LaunchedEffect(skiffTabs.map { it.id to skiffSessions[it.skiffSession]?.shown }) {
-        val now = System.currentTimeMillis()
-        skiffTabs.forEach { tab ->
-            val shown = skiffSessions[tab.skiffSession]?.shown ?: return@forEach
-            val new = shown > (lastShown[tab.id] ?: 0L) && now - shown < SHOWN_RECENT_MS
-            lastShown[tab.id] = shown
-            if (new && tab.id != onScreenTabId && !inWindow(tab)) floatedTab = tab.id
-        }
-    }
     val floatingTab = (workspace.tabs.firstOrNull { it.id == floatedTab && it.id != onScreenTabId } as? Tab.Terminal)
         ?.takeIf { !gridVisible && !inWindow(it) }
     // its shell ended (exit): it closes
@@ -257,8 +244,8 @@ fun WorkspaceRoute(
     val floatingTerminal: @Composable (Tab.Terminal, TerminalEntry?, AppSettings) -> Unit = { tab, entry, current ->
         FloatingTerminalTab(serverId, tab, entry, appViewModel, workspaceViewModel, current, appearance, paneCallbacks)
     }
-    // With Termarchy in the background (the Claude app in front, say, or a session's window), a session the agent shows
-    // or that asks for a password floats over the other apps instead; coming back, it goes on floating inside.
+    // With Termarchy in the background (the Claude app in front, say, or a session's window), the session floated
+    // inside floats over the other apps instead; coming back, it goes on floating inside.
     val overlay = remember { OverlayTerminal(context) }
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -304,7 +291,6 @@ fun WorkspaceRoute(
         }
         lifecycle.addObserver(observer)
         val scope = MainScope()
-        val askedBefore = mutableSetOf<String>()
         server.skiff?.state?.let { states ->
             scope.launch {
                 states.collect { state ->
@@ -316,20 +302,12 @@ fun WorkspaceRoute(
                     val tabs = appViewModel.workspaces.value.workspaces.firstOrNull { it.id == workspaceId }?.tabs.orEmpty()
                     // the session shown over the other apps ended: it closes
                     if (overlay.tabId != null && tabs.none { it.id == overlay.tabId }) overlay.hide()
+                    // the one floating over the other apps follows its session's name and password prompt
                     val sessions = state.sessions.associateBy { it.name }
-                    val now = System.currentTimeMillis()
-                    tabs.filterIsInstance<Tab.Terminal>().forEach { tab ->
-                        val session = tab.skiffSession?.let(sessions::get) ?: return@forEach
-                        val shown = session.shown
-                        val newShown = shown != null && shown > (lastShown[tab.id] ?: 0L) && now - shown < SHOWN_RECENT_MS
-                        val asking = session.input == "password"
-                        val newAsking = asking && askedBefore.add(tab.id)
-                        if (!asking) askedBefore.remove(tab.id)
-                        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@forEach
-                        if (shown != null) lastShown[tab.id] = shown
-                        if (windowShows(tab)) return@forEach
-                        if (newShown || newAsking || overlay.tabId == tab.id) overlay.show(tab.id, session.shownName, asking)
-                    }
+                    val tab = tabs.firstOrNull { it.id == overlay.tabId } as? Tab.Terminal ?: return@collect
+                    val session = tab.skiffSession?.let(sessions::get) ?: return@collect
+                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || windowShows(tab)) return@collect
+                    overlay.show(tab.id, session.shownName, session.input == "password")
                 }
             }
         }
@@ -380,8 +358,8 @@ fun WorkspaceRoute(
         .collectAsStateWithLifecycle(initialValue = null)
     val listCards = desktopCards(server.config) + cards + browserCards(browserPages)
     val browserScope = rememberCoroutineScope()
-    // the tab an agent navigates floats over the terminal, as a session it types into does; or one floated from the list
-    val floatedBrowser = rememberFloatedBrowserTab(serverId, container)
+    // the browser tab floated from the list
+    val floatedBrowser = rememberFloatedBrowserTab(serverId)
     val listActions = withBrowserCards(cardActions, context, serverId, server.sshSession, browserScope) { pageId ->
         floatedBrowser.value = pageId
         gridVisible = false
@@ -850,7 +828,6 @@ private val SkiffSessionState.asHerdr: HerdrAgentStatus
     }
 
 /** An agent typing into a skiff session longer ago than this (a label left from before) no longer floats it. */
-private const val SHOWN_RECENT_MS = 60_000L
 
 /** How long a session stays on screen before it counts as the one worked in, so going through sessions does not. */
 internal const val FOCUS_SETTLE_MS = 1_500L

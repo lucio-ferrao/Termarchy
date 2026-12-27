@@ -61,21 +61,6 @@ fun FloatingBrowser(serverId: String, pageId: String, container: AppContainer, o
     }
 }
 
-/**
- * The browser tab to float over a window of [serverId]: the one navigated last ([com.mrndtvndv.term.browser.BrowserTabs.navigated]),
- * as an agent drives it, when that was a moment ago; or one set from the sessions list. Closed (set to null), it floats
- * again at the next navigation.
- */
+/** The browser tab to float over a window of [serverId], set from the sessions list only; null when none floats. */
 @Composable
-fun rememberFloatedBrowserTab(serverId: String, container: AppContainer): MutableState<String?> {
-    val floated = remember(serverId) { mutableStateOf<String?>(null) }
-    val navigation by container.browserTabs.navigated(serverId).collectAsStateWithLifecycle()
-    LaunchedEffect(navigation) {
-        val last = navigation ?: return@LaunchedEffect
-        if (System.currentTimeMillis() - last.at < NAVIGATION_RECENT_MS) floated.value = last.pageId
-    }
-    return floated
-}
-
-/** A navigation older than this, found as a window opens, does not make its tab float. */
-private const val NAVIGATION_RECENT_MS = 60_000L
+fun rememberFloatedBrowserTab(serverId: String): MutableState<String?> = remember(serverId) { mutableStateOf<String?>(null) }
