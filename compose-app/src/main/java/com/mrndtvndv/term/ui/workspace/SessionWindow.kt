@@ -13,7 +13,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -139,7 +138,6 @@ fun SessionWindowScreen(
     val floatingEnded = floatingTab?.let { terminals[it.id]?.running == false } == true
     LaunchedEffect(floatingEnded) { if (floatingEnded) floatedTab = null }
     // closing a browser tab outlives the list
-    val browserScope = rememberCoroutineScope()
     // the browser tab floated from the list
     val floatedBrowser = rememberFloatedBrowserTab(serverId)
 
@@ -242,7 +240,6 @@ fun SessionWindowScreen(
                                     container = container,
                                     sessions = sessions,
                                     currentTabId = tab.id,
-                                    scope = browserScope,
                                     setDialog = { dialog = it },
                                     onFloatTab = { floatedTab = it },
                                     onFloatBrowser = { floatedBrowser.value = it },

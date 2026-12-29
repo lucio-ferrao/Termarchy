@@ -1,8 +1,6 @@
 package com.mrndtvndv.term.ui.browser
 
 import android.graphics.BitmapFactory
-import android.os.SystemClock
-import android.util.Base64
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -47,9 +45,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,7 +59,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -76,35 +71,27 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import com.mrndtvndv.term.AppContainer
-import com.mrndtvndv.term.browser.CDP_PORT
-import com.mrndtvndv.term.browser.CdpSession
-import com.mrndtvndv.term.browser.number
-import com.mrndtvndv.term.browser.string
-import com.mrndtvndv.term.domain.SshSession
 import com.mrndtvndv.term.ui.theme.TermuxGhosttyTheme
 import com.mrndtvndv.term.ui.theme.resolveAppTheme
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import com.mrndtvndv.term.AppViewModel
-import com.mrndtvndv.term.browser.closeCdpPage
 import com.mrndtvndv.term.ui.workspace.BrowserSessionsDrawer
 import com.mrndtvndv.term.ui.workspace.SessionsDrawerState
 import com.mrndtvndv.term.ui.workspace.rememberSessionsDrawerState
 import kotlin.math.abs
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import com.mrndtvndv.term.browser.BrowserConnection
+import com.mrndtvndv.term.browser.DialogClosedEvent
+import com.mrndtvndv.term.browser.DialogEvent
+import com.mrndtvndv.term.browser.ErrorEvent
+import com.mrndtvndv.term.browser.FrameEvent
+import com.mrndtvndv.term.browser.TextEvent
+import com.mrndtvndv.term.browser.TextLine
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.serialization.json.JsonObjectBuilder
 
 /**
  * What a browser tab's own window shows: its page live, as the browser paints it for the agent that drives it, and the
@@ -139,233 +126,98 @@ internal class PageFrame(val image: ImageBitmap, val width: Float, val height: F
 /** A dialog the page opened (alert, confirm, prompt, beforeunload), waiting for an answer here or the agent's. */
 internal class PageDialog(val type: String, val message: String, val defaultPrompt: String)
 
-/** The page followed: its frames, its address, a dialog, and the session that drives it from here. */
+/**
+ * The page followed through [connection]: its frames, a dialog, its text when asked, and what to do in it. Keys, text
+ * and clicks reach the page one after another, in the order given.
+ */
 @Stable
-internal class FollowedPage(private val pageId: String, private val scope: CoroutineScope) {
-    /** Keys, text and clicks reach the page one after another, in the order given. */
-    private val inputs = Mutex()
-
+internal class FollowedPage(val pageId: String, private val connection: BrowserConnection) {
     var frame by mutableStateOf<PageFrame?>(null)
-    var url by mutableStateOf("")
     var dialog by mutableStateOf<PageDialog?>(null)
-    var problem by mutableStateOf<String?>(null)
-    var session by mutableStateOf<CdpSession?>(null)
+    var text by mutableStateOf<List<TextLine>?>(null)
 
-    /** Runs [method] on the page, when connected, without waiting for it. */
-    fun post(method: String, params: JsonObject = JsonObject(emptyMap())) {
-        session?.post(scope, method, params)
-    }
+    /** Why the page is not followed: no connection, or what failed last. */
+    var connectionProblem by mutableStateOf<String?>(null)
+    var failed by mutableStateOf<String?>(null)
+    val problem: String? get() = connectionProblem ?: failed
 
-    /** Runs [action] on the connected page after the inputs given before it. */
-    private fun input(action: suspend (CdpSession) -> Unit) {
-        val connected = session ?: return
-        scope.launch { inputs.withLock { runCatching { action(connected) } } }
-    }
+    fun act(action: String, details: JsonObjectBuilder.() -> Unit = {}) = connection.act(pageId, action, details)
 
-    private suspend fun pressKey(connected: CdpSession, name: String, code: Int, text: String?) {
-        for (type in listOf("keyDown", "keyUp")) {
-            connected.call("Input.dispatchKeyEvent", buildJsonObject {
-                put("type", type)
-                put("key", name)
-                put("code", name)
-                put("windowsVirtualKeyCode", code)
-                if (type == "keyDown" && text != null) put("text", text)
-            })
-        }
-    }
-
-    /** Presses the key [name] (its Windows code [code]), typing [text] with it. */
-    fun key(name: String, code: Int, text: String? = null) = input { pressKey(it, name, code, text) }
+    /** Presses the key [name] (as the browser names it: Enter, Backspace). */
+    fun key(name: String) = act("key") { put("key", name) }
 
     /** Presses Backspace [backspaces] times, then types [text] where the page has its focus; a line break is an Enter. */
-    fun type(text: String, backspaces: Int = 0) = input { connected ->
-        repeat(backspaces) { pressKey(connected, "Backspace", KEY_BACKSPACE, null) }
+    fun type(text: String, backspaces: Int = 0) {
+        repeat(backspaces) { key("Backspace") }
         text.split('\n').forEachIndexed { index, line ->
-            if (index > 0) pressKey(connected, "Enter", KEY_ENTER, "\r")
-            if (line.isNotEmpty()) connected.call("Input.insertText", buildJsonObject { put("text", line) })
+            if (index > 0) key("Enter")
+            if (line.isNotEmpty()) act("type") { put("text", line) }
         }
     }
 
     /** Clicks the page at [x],[y], in its CSS pixels. */
-    fun click(x: Float, y: Float) = input { connected ->
-        for (type in listOf("mouseMoved", "mousePressed", "mouseReleased")) {
-            connected.call("Input.dispatchMouseEvent", buildJsonObject {
-                put("type", type)
-                put("x", x)
-                put("y", y)
-                if (type != "mouseMoved") {
-                    put("button", "left")
-                    put("clickCount", 1)
-                }
-            })
-        }
+    fun click(x: Float, y: Float) = act("click") {
+        put("x", x)
+        put("y", y)
     }
 
-    /** Follows the page on [ssh] until the connection ends, its frames at most [maxWidth] pixels wide. */
-    suspend fun follow(ssh: SshSession, maxWidth: Int, scope: CoroutineScope) {
-        val events = Channel<Pair<String, JsonObject>>(Channel.UNLIMITED)
-        val opened = try {
-            CdpSession.open(
-                ssh,
-                pageId,
-                scope,
-                onEvent = { method, params -> events.trySend(method to params) },
-                onClosed = { events.close() },
-            )
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            problem = "No browser on the server's port $CDP_PORT: ${error.message}"
-            return
-        }
-        session = opened
-        problem = null
-        lastImageAt = 0L
-        lastCapture = null
-        val capturing = scope.launch { captureWhileStill(opened, maxWidth) }
+    /** Scrolls the page by [dx],[dy] CSS pixels, at [x],[y]. */
+    fun wheel(x: Float, y: Float, dx: Float, dy: Float) = act("wheel") {
+        put("x", x)
+        put("y", y)
+        put("dx", dx)
+        put("dy", dy)
+    }
+
+    /** Follows the page until cancelled: what the controller tells of it comes here. */
+    suspend fun follow() {
+        connection.follow(pageId)
         try {
-            opened.call("Page.enable")
-            // a tab behind others is not painted: it comes to the front of the browser's window
-            opened.call("Page.bringToFront")
-            opened.call(
-                "Page.startScreencast",
-                buildJsonObject {
-                    put("format", "jpeg")
-                    put("quality", JPEG_QUALITY)
-                    put("maxWidth", maxWidth)
-                    put("maxHeight", maxWidth * 4)
-                },
-            )
-            for ((method, params) in events) {
-                when (method) {
-                    "Page.screencastFrame" -> {
-                        params["sessionId"]?.let { id ->
-                            opened.post(scope, "Page.screencastFrameAck", buildJsonObject { put("sessionId", id) })
-                        }
-                        val data = params.string("data") ?: continue
-                        val metadata = params["metadata"]?.jsonObject ?: continue
-                        lastImageAt = SystemClock.elapsedRealtime()
-                        val image = withContext(Dispatchers.Default) { decode(data) } ?: continue
-                        frame = PageFrame(
-                            image,
-                            metadata.number("deviceWidth")?.toFloat() ?: image.width.toFloat(),
-                            metadata.number("deviceHeight")?.toFloat() ?: image.height.toFloat(),
-                        )
+            connection.events.collect { event ->
+                if (event.page != pageId) return@collect
+                when (event) {
+                    is FrameEvent -> {
+                        val image = withContext(Dispatchers.Default) {
+                            BitmapFactory.decodeByteArray(event.jpeg, 0, event.jpeg.size)?.asImageBitmap()
+                        } ?: return@collect
+                        frame = PageFrame(image, event.width, event.height)
+                        failed = null
                     }
-                    "Page.frameNavigated" -> {
-                        val navigated = params["frame"]?.jsonObject ?: continue
-                        if (navigated["parentId"] == null) url = navigated.string("url").orEmpty()
-                    }
-                    "Page.javascriptDialogOpening" -> dialog = PageDialog(
-                        params.string("type").orEmpty(),
-                        params.string("message").orEmpty(),
-                        params.string("defaultPrompt").orEmpty(),
-                    )
-                    "Page.javascriptDialogClosed" -> dialog = null
+                    is DialogEvent -> dialog = PageDialog(event.type, event.message, event.defaultPrompt)
+                    is DialogClosedEvent -> dialog = null
+                    is TextEvent -> text = event.lines
+                    is ErrorEvent -> failed = event.message
                 }
             }
-            problem = "The browser closed the connection"
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            problem = error.message ?: "The browser connection failed"
         } finally {
-            capturing.cancel()
-            session = null
-            opened.close()
+            connection.unfollow(pageId)
         }
     }
 
-    /** When the last image came, from the screencast or a capture ([SystemClock.elapsedRealtime]). */
-    @Volatile
-    private var lastImageAt = 0L
-
-    /** The last capture's data, so that the same picture is not decoded again. */
-    private var lastCapture: String? = null
-
-    /**
-     * Captures the page whenever [STILL_MS] pass without an image: the screencast only sends what the browser paints,
-     * and a still page, or a browser on a locked computer with its screens off, paints nothing.
-     */
-    private suspend fun captureWhileStill(opened: CdpSession, maxWidth: Int) {
-        while (true) {
-            val waited = SystemClock.elapsedRealtime() - lastImageAt
-            if (waited < STILL_MS) {
-                delay(STILL_MS - waited)
-                continue
-            }
-            val started = SystemClock.elapsedRealtime()
-            runCatching { capture(opened, maxWidth, started) }
-            if (lastImageAt < started) lastImageAt = started
+    /** The page's text, kept up to date while [readText] runs. */
+    suspend fun readText() {
+        connection.startText(pageId)
+        try {
+            awaitCancellation()
+        } finally {
+            connection.stopText(pageId)
         }
-    }
-
-    private suspend fun capture(opened: CdpSession, maxWidth: Int, started: Long) {
-        val viewport = opened.call("Page.getLayoutMetrics")["cssVisualViewport"]?.jsonObject ?: return
-        val width = viewport.number("clientWidth") ?: return
-        val height = viewport.number("clientHeight") ?: return
-        val ratio = opened.call("Runtime.evaluate", buildJsonObject {
-            put("expression", "devicePixelRatio")
-            put("returnByValue", true)
-        })["result"]?.jsonObject?.number("value") ?: 1.0
-        // the clip's scale counts the page's device pixels: 1 is the picture the computer's screen shows
-        val scale = (maxWidth / (width * ratio)).coerceAtMost(1.0)
-        val data = opened.call("Page.captureScreenshot", buildJsonObject {
-            put("format", "jpeg")
-            put("quality", JPEG_QUALITY)
-            put("clip", buildJsonObject {
-                put("x", viewport.number("pageX") ?: 0.0)
-                put("y", viewport.number("pageY") ?: 0.0)
-                put("width", width)
-                put("height", height)
-                put("scale", scale)
-            })
-        }).string("data") ?: return
-        // a screencast frame that came meanwhile is newer
-        if (lastImageAt > started || data == lastCapture) return
-        lastCapture = data
-        val image = withContext(Dispatchers.Default) { decode(data) } ?: return
-        if (lastImageAt > started) return
-        frame = PageFrame(image, width.toFloat(), height.toFloat())
-    }
-
-    private fun decode(base64: String): ImageBitmap? {
-        val bytes = Base64.decode(base64, Base64.DEFAULT)
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
     }
 }
 
-/**
- * Tab [pageId] of [serverId]'s browser, followed while the window showing it is started: connected again after the
- * server's connection or the browser's comes back.
- */
+/** Tab [pageId] of [serverId]'s browser, followed while the window showing it is started. */
 @Composable
 internal fun rememberFollowedPage(serverId: String, pageId: String, container: AppContainer): FollowedPage {
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val coordinator = container.sessionManager.coordinator
-    // a reconnection makes a new connection
-    val ssh by produceState(coordinator.getServer(serverId)?.sshSession, serverId) {
-        while (true) {
-            value = coordinator.getServer(serverId)?.sshSession
-            delay(SERVER_CHECK_MS)
-        }
-    }
+    val connection = remember(serverId) { container.browserTabs.connection(serverId) }
+    // the connection is open while its tabs are looked at
+    connection.pages.collectAsStateWithLifecycle()
+    val problem by connection.problem.collectAsStateWithLifecycle()
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val started = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
-    val page = remember(pageId) { FollowedPage(pageId, scope) }
-    val maxWidth = remember { context.resources.displayMetrics.widthPixels }
-    LaunchedEffect(page, ssh, started) {
-        val connection = ssh
-        if (!started) return@LaunchedEffect
-        if (connection == null) {
-            page.problem = "Not connected to the server"
-            return@LaunchedEffect
-        }
-        while (isActive) {
-            page.follow(connection, maxWidth, this)
-            delay(RETRY_MS)
-        }
+    val page = remember(pageId, connection) { FollowedPage(pageId, connection) }
+    page.connectionProblem = problem
+    LaunchedEffect(page, started) {
+        if (started) page.follow()
     }
     return page
 }
@@ -436,13 +288,7 @@ internal fun BrowserPageView(page: FollowedPage, modifier: Modifier = Modifier, 
                         } else if (moved && frame != null) {
                             val at = pagePoint(finger.position, frame)
                             val delta = (finger.position - last) / scale(frame)
-                            page.post("Input.dispatchMouseEvent", buildJsonObject {
-                                put("type", "mouseWheel")
-                                put("x", at.x)
-                                put("y", at.y)
-                                put("deltaX", -delta.x)
-                                put("deltaY", -delta.y)
-                            })
+                            page.wheel(at.x, at.y, -delta.x, -delta.y)
                             finger.consume()
                         }
                         last = finger.position
@@ -483,10 +329,10 @@ internal fun BrowserPageView(page: FollowedPage, modifier: Modifier = Modifier, 
     if (dialog != null) {
         var answer by remember(dialog) { mutableStateOf(dialog.defaultPrompt) }
         val reply = { accept: Boolean ->
-            page.post("Page.handleJavaScriptDialog", buildJsonObject {
+            page.act("dialog") {
                 put("accept", accept)
-                if (dialog.type == "prompt") put("promptText", answer)
-            })
+                if (dialog.type == "prompt") put("text", answer)
+            }
             page.dialog = null
         }
         AlertDialog(
@@ -542,7 +388,7 @@ internal fun PageTyping(page: FollowedPage, focus: FocusRequester) {
             imeAction = ImeAction.Send,
         ),
         keyboardActions = KeyboardActions(onSend = {
-            page.key("Enter", KEY_ENTER, "\r")
+            page.key("Enter")
             value = empty
             sent = TYPING_BASE
         }),
@@ -574,9 +420,10 @@ private fun BrowserPage(
     val typing = remember { FocusRequester() }
 
     Column(modifier = Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-        var address by remember(page.url) { mutableStateOf(page.url) }
+        val url = listed?.url.orEmpty()
+        var address by remember(url) { mutableStateOf(url) }
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { page.post("Runtime.evaluate", buildJsonObject { put("expression", "history.back()") }) }) {
+            IconButton(onClick = { page.act("back") }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
             }
             OutlinedTextField(
@@ -590,11 +437,11 @@ private fun BrowserPage(
                     val target = address.trim()
                     if (target.isNotEmpty()) {
                         val url = if ("://" in target) target else "https://$target"
-                        page.post("Page.navigate", buildJsonObject { put("url", url) })
+                        page.act("navigate") { put("url", url) }
                     }
                 }),
             )
-            IconButton(onClick = { page.post("Page.reload") }) {
+            IconButton(onClick = { page.act("reload") }) {
                 Icon(Icons.Default.Refresh, contentDescription = "Reload")
             }
             IconButton(onClick = { asText = !asText }) {
@@ -604,12 +451,9 @@ private fun BrowserPage(
                     Icon(Icons.AutoMirrored.Filled.Article, contentDescription = "Show the page as text")
                 }
             }
-            val scope = rememberCoroutineScope()
             IconButton(onClick = {
-                val ssh = container.sessionManager.coordinator.getServer(serverId)?.sshSession ?: return@IconButton
-                scope.launch(Dispatchers.IO) {
-                    runCatching { closeCdpPage(ssh, pageId) }.onSuccess { withContext(Dispatchers.Main) { onClosed() } }
-                }
+                page.act("close")
+                onClosed()
             }) {
                 Icon(Icons.Default.Close, contentDescription = "Close tab")
             }
@@ -646,12 +490,12 @@ private fun BrowserPage(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { sendTyped() }),
             )
-            IconButton(onClick = { page.key("Backspace", KEY_BACKSPACE) }) {
+            IconButton(onClick = { page.key("Backspace") }) {
                 Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "Backspace")
             }
             IconButton(onClick = {
                 sendTyped()
-                page.key("Enter", KEY_ENTER, "\r")
+                page.key("Enter")
             }) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardReturn, contentDescription = "Enter")
             }
@@ -659,19 +503,7 @@ private fun BrowserPage(
     }
 }
 
-/** How often the window looks for its server again, which a reconnection replaces. */
-private const val SERVER_CHECK_MS = 1_000L
-
-/** How long before following the page again once its connection ended. */
-private const val RETRY_MS = 3_000L
-
-private const val JPEG_QUALITY = 60
-
-/** How long the page may go without an image before it is captured. */
-private const val STILL_MS = 500L
 private const val MAX_ZOOM = 5f
-private const val KEY_BACKSPACE = 8
-private const val KEY_ENTER = 13
 
 /** What the hidden typing field holds between keys: a deletion takes it away, so that it is seen. */
 private const val TYPING_BASE = "​"

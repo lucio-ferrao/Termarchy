@@ -36,7 +36,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -357,10 +356,9 @@ fun WorkspaceRoute(
     val browserPages by (if (windows) container.browserTabs.pages(serverId) else flowOf(null))
         .collectAsStateWithLifecycle(initialValue = null)
     val listCards = desktopCards(server.config) + cards + browserCards(browserPages)
-    val browserScope = rememberCoroutineScope()
     // the browser tab floated from the list
     val floatedBrowser = rememberFloatedBrowserTab(serverId)
-    val listActions = withBrowserCards(cardActions, context, serverId, server.sshSession, browserScope) { pageId ->
+    val listActions = withBrowserCards(cardActions, context, serverId) { pageId ->
         floatedBrowser.value = pageId
         gridVisible = false
         sessions.close()

@@ -9,7 +9,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -26,7 +25,6 @@ import com.mrndtvndv.term.skiff.SkiffState
 import com.mrndtvndv.term.ui.browser.FloatingBrowser
 import com.mrndtvndv.term.workspace.Tab
 import com.mrndtvndv.term.workspace.Workspace
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 
@@ -34,7 +32,7 @@ import kotlinx.coroutines.flow.flowOf
  * The sessions list of a window of its own (a session's, a browser tab's): the server's sessions, then its browser's
  * tabs, with the list's actions. A session chosen goes to [AppViewModel.selectTab] (the window takes it from
  * [AppViewModel.shownTab]), one floated to [onFloatTab], a browser tab floated to [onFloatBrowser]. [currentTabId] is
- * the session the window shows, if any. [scope] outlives the list, which goes away as it closes.
+ * the session the window shows, if any.
  */
 @Suppress("LongParameterList")
 @Composable
@@ -48,7 +46,6 @@ internal fun WindowSessionsList(
     container: AppContainer,
     sessions: SessionsDrawerState,
     currentTabId: String?,
-    scope: CoroutineScope,
     setDialog: (WorkspaceDialogs?) -> Unit,
     onFloatTab: (String) -> Unit,
     onFloatBrowser: (String) -> Unit,
@@ -85,7 +82,7 @@ internal fun WindowSessionsList(
             onOpenSettings()
         }
     }
-    val listActions = withBrowserCards(cardActions, context, serverId, server.sshSession, scope) {
+    val listActions = withBrowserCards(cardActions, context, serverId) {
         onFloatBrowser(it)
         sessions.close()
     }
@@ -160,7 +157,6 @@ internal fun BrowserSessionsDrawer(
     }
     var dialog by remember { mutableStateOf<WorkspaceDialogs?>(null) }
     var floatedBrowser by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
     Box(modifier = Modifier.fillMaxSize()) {
         val connected = server
         if (connected != null && workspace != null) {
@@ -190,7 +186,6 @@ internal fun BrowserSessionsDrawer(
                         container = container,
                         sessions = state,
                         currentTabId = null,
-                        scope = scope,
                         setDialog = { dialog = it },
                         onFloatTab = { id ->
                             val name = (workspace.tabs.firstOrNull { it.id == id } as? Tab.Terminal)?.skiffSession

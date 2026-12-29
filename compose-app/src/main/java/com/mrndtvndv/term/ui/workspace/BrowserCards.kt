@@ -4,15 +4,10 @@ import android.content.Context
 import com.mrndtvndv.term.BrowserTab
 import com.mrndtvndv.term.RemoteDesktopActivity
 import com.mrndtvndv.term.TermApplication
-import com.mrndtvndv.term.browser.CdpPage
-import com.mrndtvndv.term.browser.closeCdpPage
+import com.mrndtvndv.term.browser.BrowserPage
 import com.mrndtvndv.term.domain.ServerConfig
-import com.mrndtvndv.term.domain.SshSession
 import com.mrndtvndv.term.openBrowserTab
 import com.mrndtvndv.term.openRemoteDesktop
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 /** The heading the server's browser tabs are listed under, after the sessions. */
 internal const val BROWSER_GROUP = "Browser"
@@ -47,7 +42,7 @@ internal fun desktopCards(config: ServerConfig?): List<TabCard> =
  * The tabs of the server's browser as lines of the sessions list, under [BROWSER_GROUP]: a tap opens a tab's window, a
  * long press offers to close it. Never dragged among the sessions.
  */
-internal fun browserCards(pages: List<CdpPage>?): List<TabCard> = pages.orEmpty().map { page ->
+internal fun browserCards(pages: List<BrowserPage>?): List<TabCard> = pages.orEmpty().map { page ->
     TabCard(
         id = BROWSER_CARD + page.id,
         kind = TabKind.Browser,
@@ -83,8 +78,6 @@ internal fun withBrowserCards(
     actions: TabsGridActions,
     context: Context,
     serverId: String,
-    ssh: SshSession?,
-    scope: CoroutineScope,
     onFloat: (pageId: String) -> Unit,
 ): TabsGridActions = object : TabsGridActions by actions {
     override fun onSelectTab(id: String) {
@@ -102,8 +95,7 @@ internal fun withBrowserCards(
             return
         }
         if (!id.startsWith(BROWSER_CARD)) return actions.onCloseTab(id)
-        val connection = ssh ?: return
-        scope.launch(Dispatchers.IO) { runCatching { closeCdpPage(connection, id.removePrefix(BROWSER_CARD)) } }
+        (context.applicationContext as TermApplication).container.browserTabs.close(serverId, id.removePrefix(BROWSER_CARD))
     }
 
     // the browser's heading is not a space of skiff
