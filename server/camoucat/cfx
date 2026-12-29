@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""Envia código Python (stdin) ao controlo.py do Camoucat e mostra a saída."""
+import os, socket, sys
+
+s = socket.socket(socket.AF_UNIX)
+s.connect(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "camoufox-lira.sock"))
+s.sendall(sys.stdin.read().encode() + b"\0")
+s.shutdown(socket.SHUT_WR)
+while b := s.recv(65536):
+    sys.stdout.write(b.decode(errors="replace"))
