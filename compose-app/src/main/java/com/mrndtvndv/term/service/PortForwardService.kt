@@ -26,7 +26,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Port forwards asked by the Keyarchy keyboard ("ssh olivais -L 3000"), through a [Messenger]. Only Keyarchy may ask:
+ * Port forwards asked by the Keyarchy keyboard ("ssh casa -L 3000"), through a [Messenger]. Only Keyarchy may ask:
  * the caller is the package of the UID Android stamps on each message ([Message.sendingUid]), which a caller cannot
  * forge. A request names a saved server, or none for the connected one (or the only one saved); a server not connected
  * yet is connected by opening Termarchy, where the key asks for the fingerprint. The reply says whether it worked.

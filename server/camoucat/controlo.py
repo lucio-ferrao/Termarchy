@@ -23,7 +23,9 @@ BASE = os.path.expanduser("~/.local/share/camoufox-lira")
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
 SOCK = os.path.join(RUNTIME, "camoufox-lira.sock")
 SOCK_VIGIA = os.path.join(RUNTIME, "camoufox-lira-watch.sock")
-EXT = "/home2/src/ferrolho/ferrolho-extensao/extensao"
+# a extensão do Ferrolho, no clone do ferrolho ao lado deste repositório
+EXT = os.path.normpath(os.path.join(os.path.dirname(os.path.realpath(__file__)),
+                                    "../../../ferrolho/ferrolho-extensao/extensao"))
 LIMITE_PLAYWRIGHT = 30_000
 LIMITE_ACAO = 5_000  # o que o vigia manda fazer não prende o ciclo mais do que isto
 QUALIDADE_JPEG = 60

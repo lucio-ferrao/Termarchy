@@ -49,13 +49,13 @@ class HerdrShortcutsTest {
 
     @Test
     fun withOneServerAShellTitleDropsItsUserAndHost() {
-        assertEquals("~/lira", paneTitle("lef@Corsair:~/lira", singleServer = true))
-        assertEquals("lef@Corsair:~/lira", paneTitle("lef@Corsair:~/lira", singleServer = false))
-        assertEquals("lef@Corsair:", paneTitle("lef@Corsair:", singleServer = true))
+        assertEquals("~/projeto", paneTitle("user@host:~/projeto", singleServer = true))
+        assertEquals("user@host:~/projeto", paneTitle("user@host:~/projeto", singleServer = false))
+        assertEquals("user@host:", paneTitle("user@host:", singleServer = true))
         assertEquals("Sistema de backups", paneTitle("Sistema de backups", singleServer = true))
-        val shell = pane("t1", title = "lef@Corsair:~/lira", stripped = "lef@Corsair:~/lira")
-        assertEquals("~/lira", herdrPaneShortcut("srv", shell, "lef@Corsair:~", singleServer = true).title)
-        assertEquals("~", herdrPaneShortcut("srv", shell, "lef@Corsair:~", singleServer = true).tab)
+        val shell = pane("t1", title = "user@host:~/projeto", stripped = "user@host:~/projeto")
+        assertEquals("~/projeto", herdrPaneShortcut("srv", shell, "user@host:~", singleServer = true).title)
+        assertEquals("~", herdrPaneShortcut("srv", shell, "user@host:~", singleServer = true).tab)
     }
 
     @Test

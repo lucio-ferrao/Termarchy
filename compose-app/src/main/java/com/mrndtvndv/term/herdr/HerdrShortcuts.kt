@@ -27,7 +27,7 @@ private val UserHostPrefix = Regex("""^[^\s@:]+@[^\s:]+:\s*""")
 
 /**
  * A pane or tab [title] as shown: with [singleServer] (only one remote server saved), without the "user@host:" a
- * shell puts at its start ("lef@Corsair:~/lira" → "~/lira"), which then only repeats the server; the whole title when
+ * shell puts at its start ("user@host:~/projeto" → "~/projeto"), which then only repeats the server; the whole title when
  * nothing would be left.
  */
 fun paneTitle(title: String, singleServer: Boolean): String =

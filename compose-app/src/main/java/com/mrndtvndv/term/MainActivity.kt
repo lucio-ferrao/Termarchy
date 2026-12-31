@@ -105,7 +105,7 @@ class MainActivity : TerminalWindowActivity() {
     }
 
     /**
-     * "ssh olivais" from Keyarchy, or a port forward waiting for its server: connects to the saved server by id, or by
+     * "ssh casa" from Keyarchy, or a port forward waiting for its server: connects to the saved server by id, or by
      * name or host ([matchServer]), and opens it. Connecting to a saved server is harmless, so any app may ask.
      */
     private fun handleConnect(intent: Intent?) {

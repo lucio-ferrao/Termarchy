@@ -7,17 +7,17 @@ class SkiffWireTest {
     @Test
     fun decodesSessionsWithTheirSpaceAndState() {
         val line = """{"sessions":[""" +
-            """{"name":"lira","space":"casa","title":"Lira","state":"ready","since":1794445637312,"cwd":"/home/lef/lira"},""" +
+            """{"name":"projeto","space":"casa","title":"Projeto","state":"ready","since":1794445637312,"cwd":"/home/user/projeto"},""" +
             """{"name":"build","space":null,"state":"idle","since":null,"cwd":null,"clients":2}]}"""
         assertEquals(
             listOf(
                 SkiffSession(
-                    name = "lira",
+                    name = "projeto",
                     space = "casa",
-                    title = "Lira",
+                    title = "Projeto",
                     state = SkiffSessionState.Ready,
                     since = 1794445637312,
-                    cwd = "/home/lef/lira",
+                    cwd = "/home/user/projeto",
                 ),
                 SkiffSession(name = "build"),
             ),
