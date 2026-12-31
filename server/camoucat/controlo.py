@@ -165,8 +165,10 @@ class Vigia:
         return [json.loads(l) for l in prontas if l.strip()]
 
 
+# passthrough (31/12/2026): sem identidade sorteada, o browser mostra esta máquina, com as fontes e os emojis do
+# sistema; com identidade só via as fontes do pacote do sistema operativo que fingia.
 with Camoucat(headless=False, persistent_context=True, user_data_dir=os.path.join(BASE, "perfil"),
-              addons=[EXT], env=env, locale="pt-PT") as ctx:
+              addons=[EXT], env=env, passthrough=True) as ctx:
     ctx.set_default_timeout(LIMITE_PLAYWRIGHT)
     ctx.set_default_navigation_timeout(LIMITE_PLAYWRIGHT)
     ns = {"ctx": ctx, "pg": ctx.pages[0] if ctx.pages else ctx.new_page()}
