@@ -11,10 +11,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
@@ -532,6 +535,7 @@ private fun isTerminalTraceEnabled(): Boolean = Log.isLoggable(TERMINAL_TRACE_TA
 
 private const val TERMINAL_TRACE_TAG = "TylTerminalTrace"
 private const val TERMINAL_TRACE_INTERVAL_MILLIS = 1_000L
+private const val HIDDEN_SURFACE_RELEASE_MILLIS = 3 * 60_000L
 
 private data class SelectionMagnifierRequest(
     val sourceCenterX: Float,
@@ -578,7 +582,12 @@ fun GlesTerminalSurface(
     key(surface) {
         val stableHeight = remember { StableSurfaceHeight() }
         val onTop = LocalTerminalSurfaceOnTop.current
-        AndroidView(
+        // A window hidden for a while drops its GL view: the GL thread ends and the EGL context, with the
+        // glyph atlas and the image textures, goes with it. Coming back creates a new view and rebuilds them.
+        var hiddenLong by remember { mutableStateOf(false) }
+        if (hiddenLong) {
+            Spacer(modifier.stableSurfaceHeight(stableHeight))
+        } else AndroidView(
             modifier = modifier.stableSurfaceHeight(stableHeight),
             factory = { GlesTerminalSurfaceView(context, surface).apply { if (onTop) setZOrderMediaOverlay(true) } },
             update = { view ->
@@ -595,7 +604,17 @@ fun GlesTerminalSurface(
             onRelease = { view -> view.dispose() }
         )
         DisposableEffect(surface, lifecycleOwner) {
+            val handler = Handler(Looper.getMainLooper())
+            val dropView = Runnable { hiddenLong = true }
             val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_STOP -> handler.postDelayed(dropView, HIDDEN_SURFACE_RELEASE_MILLIS)
+                    Lifecycle.Event.ON_START -> {
+                        handler.removeCallbacks(dropView)
+                        hiddenLong = false
+                    }
+                    else -> Unit
+                }
                 surface.setLifecycleActive(
                     when (event) {
                         Lifecycle.Event.ON_RESUME -> true
@@ -611,6 +630,7 @@ fun GlesTerminalSurface(
                 lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             )
             onDispose {
+                handler.removeCallbacks(dropView)
                 lifecycle.removeObserver(observer)
             }
         }
